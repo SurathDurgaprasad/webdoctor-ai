@@ -1,0 +1,59 @@
+# Testing webdoctor
+
+## How to run
+
+```bash
+npm install
+npm test            # vitest run: all suites
+npm run typecheck   # tsc on src/ and on src + tests + scripts
+npm run build       # compile to dist/
+```
+
+The suite makes no real network calls. `tests/helpers/no-network.ts` is a vitest setup file that patches `net`, `tls` and `http.Agent` so that any connection to a host other than localhost/127.0.0.1/::1 throws and is recorded. One test asserts that nothing was recorded. The fixture sites are served on random localhost ports by `tests/helpers/fixture-server.ts`. HTTPS uses a throwaway self-signed certificate made at test time with `selfsigned`; it is never written to disk. Test files run one at a time (`fileParallelism: false`) because the PDF and CLI tests start Chromium and child processes.
+
+## What is covered
+
+| File | Tests | Covers |
+| --- | --- | --- |
+| `tests/robots.test.ts` | 6 | robots.txt groups, Allow vs Disallow precedence, user-agent matching, Sitemap lines, empty file |
+| `tests/scoring.test.ts` | 7 | 0-100 scoring, severity weighting, multi-URL penalty, clamping, category isolation, overall mean |
+| `tests/broken-site.test.ts` | 44 | Every planted defect in `fixtures/broken-site/` is detected (list below), robots.txt is respected, no non-loopback connections, finding quality (severity, why/fix text, affected URLs), low scores, "not HTTPS" when the site is served over plain HTTP, critical finding when the start page returns 404 |
+| `tests/clean-site.test.ts` | 3 | `fixtures/clean-site/` (HTTPS with all headers) crawls 3 pages, scores at least 90 in every area and at least 95 overall, and has no critical or high findings |
+| `tests/reports.test.ts` | 7 | JSON validates against `schema/report.schema.json` (Ajv 2020) and the schema rejects a bad severity; HTML contains the target, score and every finding title, escapes page-derived text, and loads no external CSS or JS; PDF via Chromium (`%PDF-` header) and the forced pdfkit fallback |
+| `tests/cli.test.ts` | 4 | `audit <url> --format html,pdf,json` writes all three files with empty stderr and exit code 0; invalid URL gives exit 2; unknown format gives exit 2; `--fail-under` gives exit 1 |
+
+Planted defects in the broken fixture, each with its own assertion: 404 and 500 links (with the page they were found on), a link that times out, an image without alt, an oversized image (1.3 MB), an image without width/height, broken image sources (404 and an unreachable `http://localhost:1/`), a slow response (1.5 s), a heavy page (over 1 MB), too many requests (36), a render-blocking script, missing compression, missing caching headers, a missing title, a title that is too long, a missing meta description, multiple h1s, a missing h1, a missing canonical, a missing `lang`, `noindex`, a missing sitemap, missing Open Graph tags, missing HSTS, CSP, X-Content-Type-Options, frame protection and Referrer-Policy, mixed content, cookies without Secure/HttpOnly/SameSite, axe image-alt, label, html-has-lang and link-name violations, skipped heading levels, low contrast (1.92:1) and "click here" link text. The robots-disallowed `/private/secret.html` must not be crawled or requested.
+
+## Latest run (2026-12-27)
+
+```
+> webdoctor@0.1.0 test
+> vitest run
+
+ RUN  v5.1.2 C:/Users/durgaprasad.surath/Downloads/SURATH Projects/webdoctor
+
+ Test Files  6 passed (6)
+      Tests  71 passed (71)
+   Duration  25.62s
+```
+
+**71 passed, 0 failed, 0 skipped**, in 6 test files. `npm run typecheck` exited with 0 errors and `npm run build` succeeded in the same session.
+
+## Manual checks done (2026-12-27)
+
+- Ran `npm run demo` (broken fixture, overall 48/100, 37 findings) and `npm run demo -- clean-site` (100/100, 0 findings). Both PDFs were rendered by Chromium. The broken-site PDF is about 450 KB and 17 A4 pages.
+- Screenshotted the HTML report at 1280 px and 390 px wide, and in print media (`scripts/shot.cjs`, `scripts/printshot.cjs`), and reviewed them. Two fixes came out of that review: the summary sentence now names the two weakest areas instead of listing all six, and the print layout keeps two columns instead of falling back to the mobile layout.
+- Checked that the compiled CLI (`node bin/webdoctor.js --help`) runs after `npm run build`, and that a usage error returns quickly with exit code 2.
+- Mutation check: disabling the mixed-content check made exactly one test fail ("detects mixed content"); the change was then reverted.
+
+## Known gaps
+
+- Contrast is checked only where both colours come from inline `style` attributes. axe's `color-contrast` rule is turned off because jsdom has no layout or canvas. Contrast set in stylesheets is not checked.
+- Pages are not rendered in a browser: JavaScript-built content, lazy-loaded images and CSS background images are not seen, and "render-blocking" covers only `<script>` tags in `<head>` without async, defer or type=module.
+- Response time is the server's time to answer on this machine, not a real-user metric such as LCP or CLS.
+- The HTTPS check looks only at the start URL's scheme. It does not check whether http:// redirects to https://, and it does not check certificate expiry.
+- External links are checked with HEAD (falling back to GET on 403/405/501). Some sites treat automated requests differently from browsers, so a few results can be false positives.
+- Only the first `Sitemap:` line in robots.txt is checked. Sitemap contents are not compared with the crawled pages.
+- The PDF has only been checked for size, page count and a print-media screenshot. Its pages were not rendered one by one, because no PDF rasteriser such as poppler is installed.
+- The PDF test needs a cached Playwright Chromium. If none is installed, `writePdf` falls back to pdfkit and the "renders a PDF with Playwright Chromium" test fails by design, to make that visible.
+- On a heavily loaded machine, the first load of jsdom has taken up to about 50 s. Timeouts are generous (180 s per test), but a very slow machine could still time out.
