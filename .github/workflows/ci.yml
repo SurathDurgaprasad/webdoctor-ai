@@ -1,0 +1,52 @@
+name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc
+      - run: npm test
+  browser-engine:
+    # Runs the full Playwright + axe + Lighthouse check against the planted-defect fixture.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Audit fixture with the browser engine
+        run: |
+          node test/fixtureServer.ts &
+          sleep 1
+          node src/cli.ts http://127.0.0.1:4173/ --allow-private --engine browser --pdf --business "Sunrise Bakery" --out out-browser
+          node -e '
+            const r = require("./out-browser/report.json");
+            const rules = new Set(r.findings.map(f => f.rule));
+            const want = ["overlapping-elements", "console-error", "horizontal-overflow", "axe:color-contrast"];
+            const missing = want.filter(w => !rules.has(w));
+            console.log("score", r.score, "rules", [...rules].join(", "));
+            if (r.notes.some(n => n.startsWith("Browser engine unavailable"))) { console.error(r.notes); process.exit(1); }
+            if (missing.length) { console.error("missing:", missing); process.exit(1); }
+          '
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-report
+          path: out-browser
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t webdoctor .
+      - run: docker build -f Dockerfile.browser -t webdoctor-browser .

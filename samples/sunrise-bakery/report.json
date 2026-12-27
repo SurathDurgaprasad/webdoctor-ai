@@ -1,0 +1,247 @@
+{
+  "target": "http://127.0.0.1:4173/",
+  "startedAt": "2026-12-26T17:09:31.711Z",
+  "finishedAt": "2026-12-26T17:09:35.741Z",
+  "engine": "static",
+  "pages": [
+    {
+      "url": "http://127.0.0.1:4173/",
+      "status": 200,
+      "title": "Sunrise Bakery | Fresh bread and cakes in Hyderabad",
+      "bytes": 1327,
+      "loadMs": 7.679918000000043,
+      "screenshots": []
+    },
+    {
+      "url": "http://127.0.0.1:4173/menu.html",
+      "status": 200,
+      "title": "Menu",
+      "bytes": 834,
+      "loadMs": 2.5650100000000293,
+      "screenshots": []
+    },
+    {
+      "url": "http://127.0.0.1:4173/contact.html",
+      "status": 200,
+      "title": "Contact Sunrise Bakery",
+      "bytes": 1194,
+      "loadMs": 1705.126648,
+      "screenshots": []
+    }
+  ],
+  "findings": [
+    {
+      "rule": "broken-internal-link",
+      "category": "links",
+      "severity": "high",
+      "pageUrl": "http://127.0.0.1:4173/",
+      "detail": "Link \"About us\" returns 404",
+      "target": "http://127.0.0.1:4173/about.html",
+      "evidence": "<a href=\"about.html\">About us</a>",
+      "reproduce": [
+        "Open http://127.0.0.1:4173/",
+        "Click the link \"About us\" (body > header > nav > a:nth-of-type(2))",
+        "Observe HTTP 404"
+      ]
+    },
+    {
+      "rule": "broken-script",
+      "category": "stability",
+      "severity": "high",
+      "pageUrl": "http://127.0.0.1:4173/",
+      "detail": "Script http://127.0.0.1:4173/js/analytics.js returns 404",
+      "target": "http://127.0.0.1:4173/js/analytics.js",
+      "evidence": "<script src=\"js/analytics.js\"></script>"
+    },
+    {
+      "rule": "missing-image",
+      "category": "images",
+      "severity": "high",
+      "pageUrl": "http://127.0.0.1:4173/",
+      "detail": "Image http://127.0.0.1:4173/img/cake-special.jpg returns 404",
+      "target": "http://127.0.0.1:4173/img/cake-special.jpg",
+      "evidence": "<img src=\"img/cake-special.jpg\" width=\"400\" height=\"300\">",
+      "reproduce": [
+        "Open http://127.0.0.1:4173/",
+        "Find body > main > img:nth-of-type(2)",
+        "The image area shows a broken-image icon or blank space"
+      ]
+    },
+    {
+      "rule": "axe:html-has-lang",
+      "category": "accessibility",
+      "severity": "high",
+      "pageUrl": "http://127.0.0.1:4173/",
+      "detail": "<html> element must have a lang attribute (1 element)",
+      "target": "html",
+      "evidence": "<html>"
+    },
+    {
+      "rule": "axe:image-alt",
+      "category": "accessibility",
+      "severity": "high",
+      "pageUrl": "http://127.0.0.1:4173/",
+      "detail": "Images must have alternative text (1 element)",
+      "target": "img[src$=\"cake-special.jpg\"]",
+      "evidence": "<img src=\"img/cake-special.jpg\" width=\"400\" height=\"300\">"
+    },
+    {
+      "rule": "no-viewport",
+      "category": "mobile",
+      "severity": "high",
+      "pageUrl": "http://127.0.0.1:4173/menu.html",
+      "detail": "No <meta name=\"viewport\"> tag: phones render the desktop layout zoomed out"
+    },
+    {
+      "rule": "broken-internal-link",
+      "category": "links",
+      "severity": "high",
+      "pageUrl": "http://127.0.0.1:4173/contact.html",
+      "detail": "Link \"other branches\" returns 404",
+      "target": "http://127.0.0.1:4173/branches.html",
+      "evidence": "<a href=\"branches.html\">other branches</a>",
+      "reproduce": [
+        "Open http://127.0.0.1:4173/contact.html",
+        "Click the link \"other branches\" (body > main > p > a)",
+        "Observe HTTP 404"
+      ]
+    },
+    {
+      "rule": "broken-stylesheet",
+      "category": "stability",
+      "severity": "high",
+      "pageUrl": "http://127.0.0.1:4173/contact.html",
+      "detail": "Stylesheet http://127.0.0.1:4173/css/forms.css returns 404",
+      "target": "http://127.0.0.1:4173/css/forms.css",
+      "evidence": "<link rel=\"stylesheet\" href=\"css/forms.css\">"
+    },
+    {
+      "rule": "axe:button-name",
+      "category": "accessibility",
+      "severity": "high",
+      "pageUrl": "http://127.0.0.1:4173/contact.html",
+      "detail": "Buttons must have discernible text (1 element)",
+      "target": "button",
+      "evidence": "<button type=\"submit\"><svg width=\"16\" height=\"16\" aria-hidden=\"true\"><circle cx=\"8\" cy=\"8\" r=\"7\"></circle></svg></button>"
+    },
+    {
+      "rule": "heavy-image",
+      "category": "performance",
+      "severity": "medium",
+      "pageUrl": "http://127.0.0.1:4173/",
+      "detail": "Image http://127.0.0.1:4173/img/hero.jpg is 779 KB",
+      "target": "http://127.0.0.1:4173/img/hero.jpg",
+      "evidence": "<img src=\"img/hero.jpg\" alt=\"Shop counter with fresh bread\" width=\"1200\" height=\"600\">"
+    },
+    {
+      "rule": "missing-meta-description",
+      "category": "seo",
+      "severity": "medium",
+      "pageUrl": "http://127.0.0.1:4173/",
+      "detail": "No meta description: search engines pick a random snippet"
+    },
+    {
+      "rule": "axe:region",
+      "category": "accessibility",
+      "severity": "medium",
+      "pageUrl": "http://127.0.0.1:4173/",
+      "detail": "All page content should be contained by landmarks (1 element)",
+      "target": "div",
+      "evidence": "<div class=\"promo-banner\">Diwali offer: 20% off all sweets this week!</div>"
+    },
+    {
+      "rule": "fixed-width-layout",
+      "category": "mobile",
+      "severity": "medium",
+      "pageUrl": "http://127.0.0.1:4173/menu.html",
+      "detail": "CSS rule \".price-table\" fixes width at 900px",
+      "target": ".price-table",
+      "evidence": " .price-table { width: 900px"
+    },
+    {
+      "rule": "axe:region",
+      "category": "accessibility",
+      "severity": "medium",
+      "pageUrl": "http://127.0.0.1:4173/menu.html",
+      "detail": "All page content should be contained by landmarks (5 elements)",
+      "target": "a",
+      "evidence": "<a href=\"index.html\">Home</a>\n<h2>Our menu</h2>\n<table class=\"price-table\">\n    <tbody><tr><th>Item</th><th>Price</th></tr>\n    <tr><td>Whole wheat loaf</td><td>₹80</td></tr>\n    <tr><td>Black forest cake (1 "
+    },
+    {
+      "rule": "slow-server",
+      "category": "performance",
+      "severity": "medium",
+      "pageUrl": "http://127.0.0.1:4173/contact.html",
+      "detail": "Server took 1705 ms to send the page"
+    },
+    {
+      "rule": "render-blocking-scripts",
+      "category": "performance",
+      "severity": "medium",
+      "pageUrl": "http://127.0.0.1:4173/contact.html",
+      "detail": "3 script(s) in <head> block the page from showing until they download",
+      "evidence": "<script src=\"js/jquery-lite.js\"></script>\n<script src=\"js/widgets.js\"></script>\n<script src=\"js/chat.js\"></script>"
+    },
+    {
+      "rule": "axe:meta-viewport",
+      "category": "accessibility",
+      "severity": "medium",
+      "pageUrl": "http://127.0.0.1:4173/contact.html",
+      "detail": "Zooming and scaling must not be disabled (1 element)",
+      "target": "meta[name=\"viewport\"]",
+      "evidence": "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no\">"
+    },
+    {
+      "rule": "placeholder-text",
+      "category": "content",
+      "severity": "medium",
+      "pageUrl": "http://127.0.0.1:4173/menu.html",
+      "detail": "Placeholder text \"Lorem ipsum\" is visible to customers",
+      "evidence": "… katli (500 g) ₹450 Prices include GST. Lorem ipsum dolor sit amet, consectetur adipiscing elit. Ask about our seasonal …"
+    },
+    {
+      "rule": "render-blocking-scripts",
+      "category": "performance",
+      "severity": "low",
+      "pageUrl": "http://127.0.0.1:4173/",
+      "detail": "1 script(s) in <head> block the page from showing until they download",
+      "evidence": "<script src=\"js/analytics.js\"></script>"
+    },
+    {
+      "rule": "missing-h1",
+      "category": "seo",
+      "severity": "low",
+      "pageUrl": "http://127.0.0.1:4173/menu.html",
+      "detail": "Page has no main heading (<h1>)"
+    },
+    {
+      "rule": "image-no-dimensions",
+      "category": "layout",
+      "severity": "low",
+      "pageUrl": "http://127.0.0.1:4173/contact.html",
+      "detail": "Image has no width/height, so the page jumps while it loads",
+      "target": "body > main > img",
+      "evidence": "<img src=\"img/map.png\" alt=\"Map to the shop\">"
+    },
+    {
+      "rule": "spelling",
+      "category": "content",
+      "severity": "low",
+      "pageUrl": "http://127.0.0.1:4173/",
+      "detail": "2 likely spelling mistake(s)",
+      "evidence": "delicous → delicious\npreservativs → preservative / preservatives"
+    },
+    {
+      "rule": "spelling",
+      "category": "content",
+      "severity": "low",
+      "pageUrl": "http://127.0.0.1:4173/menu.html",
+      "detail": "1 likely spelling mistake(s)",
+      "evidence": "speciels → specials / specie's"
+    }
+  ],
+  "score": 41,
+  "notes": [
+    "Static engine: visual checks (overlapping elements, sideways scrolling, colour contrast, JavaScript console errors, screenshots and Lighthouse speed scores) run only with --engine browser."
+  ]
+}

@@ -1,0 +1,20 @@
+# Render Blueprint. Stage 1: free quick-check service (sleeps when idle).
+# Stage 2: when selling the full check, switch dockerfilePath to
+# ./Dockerfile.browser and plan to 1c-2g (2 GB RAM), then sync the Blueprint.
+services:
+  - type: web
+    name: webdoctor
+    runtime: docker
+    region: singapore
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: WEBDOCTOR_MAX_PAGES
+        value: "10"
+      - key: WEBDOCTOR_RATE_PER_HOUR
+        value: "5"
+      - key: WEBDOCTOR_CONCURRENCY
+        value: "2"
