@@ -35,18 +35,32 @@ async function guardContext(ctx: BrowserContext, opts: AuditOptions) {
   });
 }
 
-async function shotAround(page: Page, box: Box, path: string) {
+/**
+ * Screenshot of the area around a defect, with a red box drawn round it.
+ * Boxes are in document coordinates, so the capture uses fullPage with a clip
+ * clamped to the document. Returns undefined if the capture fails, so a
+ * screenshot problem never aborts the audit.
+ */
+async function shotAround(page: Page, box: Box, path: string): Promise<boolean> {
   const pad = 60;
-  const vw = page.viewportSize()!.width;
-  const clip = { x: Math.max(0, box.x - pad), y: Math.max(0, box.y - pad), width: Math.min(vw, box.width + pad * 2), height: Math.min(700, box.height + pad * 2) };
-  await page.evaluate((b) => {
-    const d = document.createElement('div');
-    d.setAttribute('data-webdoctor-mark', '');
-    Object.assign(d.style, { position: 'absolute', left: `${b.x - 4}px`, top: `${b.y - 4}px`, width: `${b.width + 8}px`, height: `${b.height + 8}px`, border: '3px solid #e5484d', borderRadius: '6px', zIndex: '2147483647', pointerEvents: 'none' });
-    document.body.appendChild(d);
-  }, box);
-  await page.screenshot({ path, clip, type: 'jpeg', quality: 75 });
-  await page.evaluate(() => document.querySelectorAll('[data-webdoctor-mark]').forEach((e) => e.remove()));
+  try {
+    const doc = await page.evaluate(() => ({ w: document.documentElement.scrollWidth, h: document.documentElement.scrollHeight }));
+    const x = Math.max(0, Math.min(box.x - pad, doc.w - 1));
+    const y = Math.max(0, Math.min(box.y - pad, doc.h - 1));
+    const clip = { x, y, width: Math.max(1, Math.min(box.width + pad * 2, doc.w - x)), height: Math.max(1, Math.min(box.height + pad * 2, 700, doc.h - y)) };
+    await page.evaluate((b) => {
+      const d = document.createElement('div');
+      d.setAttribute('data-webdoctor-mark', '');
+      Object.assign(d.style, { position: 'absolute', left: `${b.x - 4}px`, top: `${b.y - 4}px`, width: `${b.width + 8}px`, height: `${b.height + 8}px`, border: '3px solid #e5484d', borderRadius: '6px', zIndex: '2147483647', pointerEvents: 'none' });
+      document.body.appendChild(d);
+    }, box);
+    await page.screenshot({ path, clip, fullPage: true, type: 'jpeg', quality: 75 });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await page.evaluate(() => document.querySelectorAll('[data-webdoctor-mark]').forEach((e) => e.remove())).catch(() => {});
+  }
 }
 
 async function visit(ctx: BrowserContext, url: string, timeoutMs: number) {
@@ -100,8 +114,8 @@ export async function browserAudit(pages: PageResult[], opts: AuditOptions): Pro
       findings.push(...axeToFindings(p.url, axe.violations as Parameters<typeof axeToFindings>[1]));
       for (const o of (await d.page.evaluate(findOverlaps)).slice(0, 5)) {
         const path = `screenshots/${s}-overlap-${++n}.jpg`;
-        await shotAround(d.page, o.box, join(opts.outDir, path));
-        findings.push({ rule: 'overlapping-elements', category: 'layout', severity: 'high', pageUrl: p.url, detail: `"${o.label}" is covered by ${o.coveredBy} on desktop`, target: o.selector, screenshot: path, reproduce: [`Open ${p.url} at 1366px wide`, `Look at ${o.selector}`, `It sits underneath ${o.coveredBy}; clicks go to the covering element`] });
+        const shot = await shotAround(d.page, o.box, join(opts.outDir, path));
+        findings.push({ rule: 'overlapping-elements', category: 'layout', severity: 'high', pageUrl: p.url, detail: `"${o.label}" is covered by ${o.coveredBy} on desktop`, target: o.selector, screenshot: shot ? path : undefined, reproduce: [`Open ${p.url} at 1366px wide`, `Look at ${o.selector}`, `It sits underneath ${o.coveredBy}; clicks go to the covering element`] });
       }
       await d.page.close();
 
@@ -113,13 +127,13 @@ export async function browserAudit(pages: PageResult[], opts: AuditOptions): Pro
       const ov = await m.page.evaluate(findOverflow);
       if (ov) {
         const path = `screenshots/${s}-overflow-${++n}.jpg`;
-        await shotAround(m.page, ov.box, join(opts.outDir, path));
-        findings.push({ rule: 'horizontal-overflow', category: 'mobile', severity: 'high', pageUrl: p.url, detail: `Page is ${ov.scrollWidth}px wide on a ${ov.viewport}px phone screen; widest element: ${ov.selector}`, target: ov.selector, screenshot: path, reproduce: [`Open ${p.url} on a phone (or DevTools, Pixel 7)`, 'Swipe left: the page scrolls sideways'] });
+        const shot = await shotAround(m.page, ov.box, join(opts.outDir, path));
+        findings.push({ rule: 'horizontal-overflow', category: 'mobile', severity: 'high', pageUrl: p.url, detail: `Page is ${ov.scrollWidth}px wide on a ${ov.viewport}px phone screen; widest element: ${ov.selector}`, target: ov.selector, screenshot: shot ? path : undefined, reproduce: [`Open ${p.url} on a phone (or DevTools, Pixel 7)`, 'Swipe left: the page scrolls sideways'] });
       }
       for (const o of (await m.page.evaluate(findOverlaps)).slice(0, 5)) {
         const path = `screenshots/${s}-m-overlap-${++n}.jpg`;
-        await shotAround(m.page, o.box, join(opts.outDir, path));
-        findings.push({ rule: 'overlapping-elements', category: 'layout', severity: 'high', pageUrl: p.url, detail: `"${o.label}" is covered by ${o.coveredBy} on mobile`, target: o.selector, screenshot: path, reproduce: [`Open ${p.url} on a phone`, `Try to tap "${o.label}"`, `The tap lands on ${o.coveredBy}`] });
+        const shot = await shotAround(m.page, o.box, join(opts.outDir, path));
+        findings.push({ rule: 'overlapping-elements', category: 'layout', severity: 'high', pageUrl: p.url, detail: `"${o.label}" is covered by ${o.coveredBy} on mobile`, target: o.selector, screenshot: shot ? path : undefined, reproduce: [`Open ${p.url} on a phone`, `Try to tap "${o.label}"`, `The tap lands on ${o.coveredBy}`] });
       }
       const small = await m.page.evaluate(findSmallTargets);
       if (small.length) {
