@@ -35,7 +35,10 @@ jobs:
             const rules = new Set(r.findings.map(f => f.rule));
             const want = ["overlapping-elements", "console-error", "horizontal-overflow", "axe:color-contrast"];
             const missing = want.filter(w => !rules.has(w));
-            console.log("score", r.score, "rules", [...rules].join(", "));
+            console.log("score", r.score);
+            for (const f of r.findings.filter(f => /overlap|console|contrast|overflow|failed-request|tap|lighthouse/.test(f.rule)))
+              console.log(`${f.rule} | ${new URL(f.pageUrl).pathname} | ${f.detail}${f.screenshot ? " | " + f.screenshot : ""}`);
+            console.log("notes:", r.notes);
             if (r.notes.some(n => n.startsWith("Browser engine unavailable"))) { console.error(r.notes); process.exit(1); }
             if (missing.length) { console.error("missing:", missing); process.exit(1); }
           '
