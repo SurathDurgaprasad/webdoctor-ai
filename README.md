@@ -35,13 +35,13 @@ npm run serve                    # web form on http://localhost:8080
 
 The static engine never executes page JavaScript (jsdom `runScripts: 'outside-only'`), so it is safe to point at untrusted sites from a shared server.
 
-**Status of the browser engine:** written and type-checked, but not yet run.
-The build workspace could not download a Chromium binary. Run it once on any
-machine with Chromium before relying on it:
-`node src/cli.ts http://127.0.0.1:4173/ --allow-private --engine browser --out out-browser`.
-Expected extra findings on the fixture: the "Order now" button hidden under the
-promo banner, the `trackOrder` console error, the menu table overflowing on mobile,
-and low-contrast text on the menu page.
+**Status of the browser engine:** verified in GitHub Actions (`browser-engine` job).
+On the fixture it finds the "Order now" button hidden under the promo banner
+(desktop and mobile, with marked screenshots), the `trackOrder` console error,
+the sideways-scrolling strip on the contact page, low-contrast text on the menu
+page, small tap targets, and a Lighthouse mobile score of about 80. The full
+browser report, screenshots included, is attached to each run as the
+`browser-report` artifact.
 
 ## AI diagnosis (optional)
 
