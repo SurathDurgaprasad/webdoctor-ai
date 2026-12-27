@@ -69,14 +69,15 @@ async function visit(ctx: BrowserContext, url: string, timeoutMs: number) {
   const failed: string[] = [];
   page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()));
   page.on('pageerror', (e) => consoleErrors.push(`${e.name}: ${e.message}`));
-  page.on('requestfailed', (r) => r.failure()?.errorText !== 'net::ERR_BLOCKED_BY_CLIENT' && failed.push(`${r.url()} (${r.failure()?.errorText})`));
+  // ERR_ABORTED follows an HTTP error or a navigation and only repeats it.
+  page.on('requestfailed', (r) => !/ERR_BLOCKED_BY_CLIENT|ERR_ABORTED/.test(r.failure()?.errorText ?? '') && failed.push(`${r.url()} (${r.failure()?.errorText})`));
   page.on('response', (r) => r.status() >= 400 && failed.push(`${r.url()} (HTTP ${r.status()})`));
   await page.goto(url, { waitUntil: 'load', timeout: timeoutMs });
   await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
   return { page, consoleErrors, failed };
 }
 
-export async function browserAudit(pages: PageResult[], opts: AuditOptions): Promise<{ findings: Finding[]; notes: string[] }> {
+export async function browserAudit(pages: PageResult[], opts: AuditOptions, known: Set<string> = new Set()): Promise<{ findings: Finding[]; notes: string[] }> {
   const findings: Finding[] = [];
   const notes: string[] = [];
   const shotsDir = join(opts.outDir, 'screenshots');
@@ -103,10 +104,12 @@ export async function browserAudit(pages: PageResult[], opts: AuditOptions): Pro
       const dPath = join(shotsDir, `${s}-desktop.jpg`);
       await d.page.screenshot({ path: dPath, type: 'jpeg', quality: 70, fullPage: true, clip: undefined }).catch(() => {});
       p.screenshots.push({ label: 'Desktop 1366px', path: `screenshots/${s}-desktop.jpg` });
-      for (const e of [...new Set(d.consoleErrors)].slice(0, 5)) {
+      // "Failed to load resource" console lines repeat failed requests, reported separately.
+      for (const e of [...new Set(d.consoleErrors)].filter((x) => !/^Failed to load resource/.test(x)).slice(0, 5)) {
         findings.push({ rule: 'console-error', category: 'stability', severity: 'high', pageUrl: p.url, detail: 'JavaScript error in the browser console', evidence: e.slice(0, 300) });
       }
-      for (const f of [...new Set(d.failed)].slice(0, 5)) {
+      // Skip files the static checks already reported as broken links, images, scripts or stylesheets.
+      for (const f of [...new Set(d.failed)].filter((x) => !known.has(x.replace(/ \(.*\)$/, ''))).slice(0, 5)) {
         findings.push({ rule: 'failed-request', category: 'stability', severity: 'medium', pageUrl: p.url, detail: `Request failed: ${f}`, evidence: f });
       }
       await d.page.addScriptTag({ content: AXE_SOURCE });

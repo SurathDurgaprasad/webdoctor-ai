@@ -56,7 +56,8 @@ export async function runAudit(input: Partial<AuditOptions> & { url: string }): 
   if (opts.engine === 'browser') {
     // Imported lazily so the static engine works on hosts without Chromium.
     const { browserAudit } = await import('./browser/browserAudit.ts');
-    const b = await browserAudit(pages, opts);
+    const known = new Set(findings.filter((f) => f.target && /^https?:/.test(f.target)).map((f) => f.target!));
+    const b = await browserAudit(pages, opts, known);
     findings.push(...b.findings);
     notes.push(...b.notes);
   } else {
