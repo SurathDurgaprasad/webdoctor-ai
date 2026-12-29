@@ -73,3 +73,9 @@ Run `npm install && npm run typecheck && npm test` before relying on the numbers
 - The PDF has only been checked for size, page count and a print-media screenshot. Its pages were not rendered one by one, because no PDF rasteriser such as poppler is installed.
 - The PDF test needs a cached Playwright Chromium. If none is installed, `writePdf` falls back to pdfkit and the "renders a PDF with Playwright Chromium" test fails by design, to make that visible.
 - On a heavily loaded machine, the first load of jsdom has taken up to about 50 s. Timeouts are generous (180 s per test), but a very slow machine could still time out.
+
+## Run on Linux with packages installed (2026-12-29)
+
+Node 24.24, Python 3.13, on a cloud machine with each project's listed packages installed.
+
+`npm ci`, then `npm run typecheck`: no errors. `npm test`: 8 files, 89 tests, 88 passed. The 1 failure is "renders a PDF with Playwright Chromium" (it fell back to pdfkit, as designed, because no Chromium could be downloaded). `npm run build`: passed.
