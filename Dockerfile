@@ -1,12 +1,22 @@
-# Quick-check image: Node only, no browser. PDFs come from the pdfkit fallback.
-# Fits small or free plans (512 MB). Build: docker build -t webdoctor .
+# WebDoctor server for Hugging Face Spaces (Docker SDK, free CPU basic) or any
+# Docker host. Node only, no browser: PDFs come from the pdfkit fallback.
+# Build: docker build -t webdoctor .   Run: docker run -p 7860:7860 webdoctor
+# No secrets go in this image. The server needs no API key: the optional AI fix
+# plan runs in the visitor's browser with the visitor's own Claude key.
 FROM node:22-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY tsconfig.json ./
 COPY src ./src
-RUN npm run build && npm prune --omit=dev
+COPY schema ./schema
+COPY site ./site
+COPY fixtures ./fixtures
+COPY scripts ./scripts
+COPY tests/helpers ./tests/helpers
+# The sample report for /app/ is made from the broken test fixture. If it
+# cannot be made, /app/ still works without the sample.
+RUN npm run build && (npm run site:sample || echo "Sample report skipped") && npm prune --omit=dev
 
 FROM node:22-slim
 ENV NODE_ENV=production
@@ -14,8 +24,10 @@ WORKDIR /app
 COPY --from=build /app/package.json ./package.json
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
+COPY --from=build /app/site ./site
 COPY schema ./schema
+# The node user has uid 1000, as Hugging Face Spaces recommends.
 USER node
-ENV PORT=8080 WEBDOCTOR_DATA=/tmp/webdoctor-jobs
-EXPOSE 8080
-CMD ["node", "dist/server.js"]
+ENV PORT=7860 WEBDOCTOR_DATA=/tmp/webdoctor-jobs WEBDOCTOR_SITE_DIR=/app/site
+EXPOSE 7860
+CMD ["sh", "-c", "PORT=${PORT:-7860} exec node dist/server.js"]

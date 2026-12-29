@@ -1,0 +1,55 @@
+name: pages
+# Publishes site/ (the static front end) to GitHub Pages.
+# Optional: set the repository variable WEBDOCTOR_API_BASE to your Hugging Face
+# Space URL (for example https://user-webdoctor.hf.space) to turn on live checks.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  pages: write
+  id-token: write
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Pinned like ci.yml: the Playwright build in package-lock.json has no Chromium for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # The sample report and its JSON for the fix plan (PDF uses the pdfkit fallback here).
+      - name: Make the sample report
+        run: npm run site:sample
+        continue-on-error: true
+      - name: Point the front end at the WebDoctor server
+        if: ${{ vars.WEBDOCTOR_API_BASE != '' }}
+        env:
+          API_BASE: ${{ vars.WEBDOCTOR_API_BASE }}
+        run: |
+          node -e "const fs=require('fs');const b=process.env.API_BASE.trim().replace(/\/+$/,'');if(!/^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?$/.test(b)){console.error('WEBDOCTOR_API_BASE must be an https origin, e.g. https://user-space.hf.space');process.exit(1)}fs.writeFileSync('site/config.js','window.WEBDOCTOR_CONFIG = { apiBase: '+JSON.stringify(b)+' };\n')"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    # Skipped while the repository is private, so the workflow does not fail.
+    if: ${{ !github.event.repository.private }}
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - id: deployment
+        uses: actions/deploy-pages@v4

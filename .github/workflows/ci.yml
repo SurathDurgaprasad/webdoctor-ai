@@ -21,6 +21,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run typecheck
       - run: npm test
+      - run: npm run test:site
       - run: npm run build
       - run: node bin/webdoctor.js --help
       - name: Demo report on the broken fixture
@@ -38,7 +39,9 @@ jobs:
       - run: docker build -f Dockerfile.browser -t webdoctor-browser .
       - name: Smoke-test the quick-check image
         run: |
-          docker run -d --name wd -p 8080:8080 webdoctor
-          for i in $(seq 1 20); do curl -fsS http://localhost:8080/healthz && break; sleep 1; done
-          curl -fsS http://localhost:8080/ | grep -q 'name="url"'
+          docker run -d --name wd -p 7860:7860 webdoctor
+          for i in $(seq 1 20); do curl -fsS http://localhost:7860/healthz && break; sleep 1; done
+          curl -fsS http://localhost:7860/ | grep -q 'name="url"'
+          curl -fsS http://localhost:7860/app/ | grep -q 'id="key-dialog"'
+          curl -fsS http://localhost:7860/api/health | grep -q '"service":"webdoctor"'
           docker rm -f wd
