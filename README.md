@@ -1,27 +1,65 @@
-# webdoctor
+# WebDoctor AI
 
-webdoctor is a command-line website auditor built with Node.js and TypeScript. It crawls a site's own pages, respects `robots.txt`, and checks six areas: links, images, speed, SEO, security and accessibility. Each problem gets a severity, a plain-English "why it matters" and "how to fix it" written for a non-technical small-business owner, and the list of affected URLs. Each area gets a score from 0 to 100.
+**A free, open-source check-up for your website, with the fixes explained in plain language.**
 
-It runs as a command-line tool and as a small web server with a form (`npm run serve`, see [HOSTING.md](HOSTING.md)). It writes three kinds of report:
+WebDoctor reads a site's public pages and checks six areas: links, images, speed, search (SEO), security and accessibility. Every problem comes with why it matters to a small business and how to fix it, and you get the report as a web page, a PDF and JSON. A fix plan puts the most urgent fixes first. Add your own Claude API key and Claude writes that plan for your site.
 
-- **HTML**: a single self-contained page that works offline.
-- **PDF**: the HTML report printed by Playwright's Chromium. If Chromium can't start, webdoctor builds a plainer PDF with pdfkit instead.
-- **JSON**: machine-readable output that follows [`schema/report.schema.json`](schema/report.schema.json) (JSON Schema 2020-12).
+<!-- Add a screenshot here: docs/screenshot.png (the check-up page with a fix plan) -->
 
-## Setup
+**Live demo:** coming soon (link placeholder).
 
-Requirements: Node 20 or newer (built and tested on Node 24, Windows 11). Everything installs into the project folder. Nothing is installed globally.
+## Features
+
+- **Six areas, each scored 0 to 100**: broken links, image problems, speed, SEO, security headers and WCAG accessibility (axe-core).
+- **Plain-language report**: what is broken, why it costs you customers, how to fix it, and the pages it was found on.
+- **Three report formats**: a self-contained HTML page, a PDF (printed by Chromium, or built with pdfkit when no browser is available) and JSON that follows [`schema/report.schema.json`](schema/report.schema.json).
+- **Fix plan**: free in template mode, written from the report itself. With your own Claude API key, Claude groups and orders the fixes for your site.
+- **Safe to host in public**: refuses private and cloud-metadata addresses on every connection, follows robots.txt, never submits forms, and limits checks per visitor.
+- **Runs anywhere**: a command-line tool, a small web server with a JSON API, a static front end for GitHub Pages, and a Docker image for a free Hugging Face Space.
+
+## Bring your own Claude key
+
+The check-up itself needs no key. The AI fix plan uses the visitor's own Claude API key:
+
+1. Open **Your Claude key** in the page header and paste a key from [platform.claude.com/settings/keys](https://platform.claude.com/settings/keys).
+2. Leave **Remember on this device** unticked to keep the key only until the tab closes (sessionStorage), or tick it to keep it in this browser (localStorage). **Remove key** deletes it.
+3. Press **Write the plan with Claude** on any report.
+
+How the key is handled:
+
+- The key stays in your browser. The page calls the Claude API directly from your browser with the official SDK ([`@anthropic-ai/sdk`](https://www.npmjs.com/package/@anthropic-ai/sdk) 1.25.0, loaded from esm.sh), so the WebDoctor server never receives it and nothing stores it on a server.
+- It is sent only with your own fix-plan requests, never put in a URL and never logged.
+- Usage is billed to your own Anthropic account.
+- Models: Claude Opus 5.6 (default), Claude Sonnet 5.6 or Claude Haiku 5.5, chosen in the same dialog.
+- Without a key the page says **Template mode** and the plan is built from the report's own text.
+
+Only the report's findings (titles, explanations, scores and a few example addresses) go to Claude, not the pages themselves.
+
+## Run it locally
+
+You need Node.js 20 or newer and git.
 
 ```bash
-npm install          # Playwright is pinned; it does not download browsers by itself
-npm run build        # compiles src/ to dist/
+git clone https://github.com/SurathDurgaprasad/webdoctor-ai.git
+cd webdoctor-ai
+npm ci
+npm run serve
 ```
 
-To make PDFs, webdoctor needs a Chromium. It first tries Playwright's default browser. If that is missing, it looks in Playwright's browser cache (`%LOCALAPPDATA%\ms-playwright`, `~/.cache/ms-playwright`) for any `chromium-*` or `chromium_headless_shell-*` revision. You can also point `WEBDOCTOR_CHROMIUM_PATH` at a Chrome or Chromium executable. If no browser is found, the pdfkit fallback is used.
+Then open http://localhost:7860/app/ for the full app, or http://localhost:7860/ for the plain form. `npm run serve` runs the TypeScript directly with tsx; for production use `npm run build && npm start`. Set `PORT` to use another port.
 
-## Usage
+To see the sample report and its fix plan in the app, make them once (this audits the bundled broken test site on localhost):
 
 ```bash
+npm run site:sample   # writes site/report.html and site/sample-report.json
+```
+
+The server refuses `localhost` and private addresses by design. To check your own local test site, start the server with `WEBDOCTOR_ALLOW_PRIVATE=1`.
+
+### Command line
+
+```bash
+npm run build
 node bin/webdoctor.js audit https://example.com --out report --format html,pdf,json
 # or, without building:
 npm run audit -- https://example.com --out report --format html,pdf,json
@@ -42,12 +80,14 @@ npm run audit -- https://example.com --out report --format html,pdf,json
 
 Exit codes: `0` success, `1` score below `--fail-under`, `2` usage error (bad URL, unknown format), `3` unexpected error.
 
-To try it on the bundled fixtures without any network (it starts a local HTTPS server, audits it and stops the server):
+Try it on the bundled fixtures:
 
 ```bash
 npm run demo                # broken fixture  -> output/broken-site/report.{html,pdf,json}
 npm run demo -- clean-site  # clean fixture   -> output/clean-site/...
 ```
+
+PDFs: webdoctor tries Playwright's Chromium, then any cached `chromium-*` revision, then `WEBDOCTOR_CHROMIUM_PATH`. With no browser it builds a plainer PDF with pdfkit. Run `npx playwright install chromium` for the printed look.
 
 ## What is checked
 
@@ -62,30 +102,41 @@ npm run demo -- clean-site  # clean fixture   -> output/clean-site/...
 
 **Scoring.** Each area starts at 100. Every finding subtracts points by severity (critical 30, high 15, medium 7, low 3, info 0). A finding that affects many URLs costs more, up to twice as much, with diminishing returns. The overall score is the mean of the six area scores. See `src/scoring.ts`.
 
-## Web server and hosting
+## Run the tests
 
 ```bash
-npm run serve                 # form on http://localhost:8080 (tsx, no build)
-npm run build && npm start    # production: node dist/server.js
+npm ci
+npx playwright install chromium   # one PDF test checks the Chromium path on purpose
+npm run typecheck
+npm test                          # vitest: audit, reports, safety, server and API suites
+npm run test:site                 # node --test: fix plan, key storage and page checks (no packages needed)
 ```
 
-The server queues audits, rate-limits each client and refuses private, loopback and cloud-metadata addresses on every connection (SSRF guard in `src/safety.ts`). `Dockerfile`, `Dockerfile.browser`, `render.yaml`, the CI workflow and the landing page in `site/` are described in [HOSTING.md](HOSTING.md).
+See [TESTING.md](TESTING.md) for what each suite covers.
 
-## Environment variables
+## Deploy for free
 
-No API keys or secrets are needed. Copy `.env.example` if you want to override defaults. The server's settings are listed in [HOSTING.md](HOSTING.md). webdoctor reads these from the process environment (it does not load `.env` files itself):
+Two pieces, both on free plans with no card:
 
-| Variable | Purpose |
-| --- | --- |
-| `WEBDOCTOR_CHROMIUM_PATH` | Chromium or Chrome executable used for the PDF. Optional. |
-| `WEBDOCTOR_USER_AGENT` | User-Agent sent while crawling. robots.txt rules are matched against it. Optional. |
+| Piece | Where | How |
+| --- | --- | --- |
+| Front end (`site/`) | GitHub Pages | `.github/workflows/pages.yml` publishes `site/` on every push to `main` once the repository is public. |
+| Server (audit runner) | Hugging Face Spaces, Docker SDK, free CPU basic | `.github/workflows/deploy-hf-space.yml`, run by hand, pushes this repository to your Space. |
 
-## Architecture
+Short version (details in [HOSTING.md](HOSTING.md)):
+
+1. Create a Docker Space on Hugging Face, add a write token as the repository secret `HF_TOKEN` and the Space name (`user/space-name`) as the repository variable `HF_SPACE`, then run **deploy-hf-space**.
+2. Set the repository variable `WEBDOCTOR_API_BASE` to the Space URL (`https://user-space-name.hf.space`) so the Pages front end runs live checks against it.
+3. In the repository settings, set GitHub Pages to deploy from **GitHub Actions**.
+
+`site/config.js` holds `apiBase`. Empty means the same origin: right when the server serves the page at `/app/`. On GitHub Pages with no `apiBase`, the page runs in demo mode with the sample report and its fix plan.
+
+## Project structure
 
 ```
 src/
   cli.ts            commander CLI; validates arguments, lazy-loads the heavy modules
-  server.ts         web form, job queue, rate limit, report downloads (npm run serve / npm start)
+  server.ts         web form, JSON API with CORS, job queue, rate limit, report downloads, /app/
   safety.ts         SSRF guard: target validation and a public-only DNS lookup for http.ts
   audit.ts          runAudit(): crawl -> fetch sub-resources and links -> sitemap -> checks -> scores
   crawler.ts        same-origin BFS crawl, robots.txt aware, parses pages with jsdom
@@ -95,25 +146,24 @@ src/
   context.ts        AuditContext and FindingCollector (merges repeated occurrences per rule)
   scoring.ts        0-100 score per area and overall
   checks/           links, images, speed, seo, security, accessibility (axe-core + built-in rules)
-  report/html.ts    self-contained HTML report
-  report/pdf.ts     Chromium PDF (finds a cached Playwright Chromium) with a pdfkit fallback
-  report/json.ts    JSON output, matching schema/report.schema.json
-fixtures/
-  broken-site/      site with planted defects (+ _server.json: headers, delays, generated files)
-  clean-site/       well-built site that should score high
-tests/              vitest suites; helpers/fixture-server.ts serves fixtures over HTTP or HTTPS
-site/               static landing page (checks, how it works, proposed prices)
-scripts/            demo.ts (serve, audit and stop), shot.cjs and printshot.cjs (screenshots for manual review)
+  report/           HTML, PDF (Chromium or pdfkit) and JSON reports
+site/
+  index.html        the front end: sample check-up, live check, fix plan, key settings
+  app.js            page logic; talks to the server set in config.js
+  plan.js           template fix plan, Claude request and key storage (no DOM, unit tested)
+  config.js         apiBase for the WebDoctor server
+hf-space/README.md  Hugging Face Space card (copied over README.md when deploying)
+fixtures/           broken-site (planted defects) and clean-site (should score high)
+tests/              vitest suites; tests/site/ runs with node --test
+scripts/            demo.ts (serve, audit and stop), screenshot helpers for manual review
 ```
 
-## Languages and native review
+## Contributing
 
-The product contains no Telugu, Hindi or Tamil text. [`NATIVE_REVIEW.md`](NATIVE_REVIEW.md) lists 0 strings. Any such string added later must be listed there with the status "needs native-speaker review".
-
-## Sample data
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). The product has no Telugu, Hindi or Tamil text today; any such string added later goes in [`NATIVE_REVIEW.md`](NATIVE_REVIEW.md) for a native-speaker review, and help with those reviews is welcome too.
 
 Every business, person, phone number (+91 90000 000XX) and email address (example.com) in the fixtures is invented.
 
-## Testing
+## Licence
 
-See [TESTING.md](TESTING.md). Run the tests with `npm test`.
+MIT. See [LICENSE](LICENSE).
