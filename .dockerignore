@@ -5,10 +5,11 @@ report
 data
 .git
 .github
-tests
-fixtures
-scripts
-site
+hf-space
+tests/*.test.ts
+tests/site
+site/report.html
+site/sample-report.json
 *.md
 .env
 .env.*

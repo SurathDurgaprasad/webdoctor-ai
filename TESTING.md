@@ -3,8 +3,9 @@
 ## How to run
 
 ```bash
-npm install
+npm ci
 npm test            # vitest run: all suites
+npm run test:site   # node --test: the static front end (needs no packages)
 npm run typecheck   # tsc on src/ and on src + tests + scripts
 npm run build       # compile to dist/
 ```
@@ -24,6 +25,8 @@ The suite makes no real network calls. `tests/helpers/no-network.ts` is a vitest
 | `tests/reports.test.ts` | 7 | JSON validates against `schema/report.schema.json` (Ajv 2020) and the schema rejects a bad severity; HTML contains the target, score and every finding title, escapes page-derived text, and loads no external CSS or JS; PDF via Chromium (`%PDF-` header) and the forced pdfkit fallback |
 | `tests/safety.test.ts` | 10 | SSRF guard: private/loopback/link-local/CGNAT/multicast addresses, schemes, embedded credentials, allow-list, unknown hosts (DNS is faked), and `fetchUrl` with `blockPrivate` refusing 127.0.0.1 and localhost before connecting |
 | `tests/server.test.ts` | 7 | Web server with a fake audit: form and `/healthz` headers, private and bad addresses refused, queue then HTML/JSON/PDF downloads with CSP, no other files served, per-IP rate limit; with the real audit: the clean fixture end to end; `runAudit` with `blockPrivate` refuses a loopback site |
+| `tests/api.test.ts` | 8 | JSON API for the front end: allowed CORS origins (GitHub Pages, localhost, extras; look-alike hosts refused), health check, preflight allowing `X-Anthropic-Key`, queue then job status and `report.json` with CORS, JSON errors, a Claude key sent in a header never appears in any response or log, `/app/` served with a CSP and nothing else from `site/` |
+| `tests/site/plan.test.mjs` | 10 | Run with `npm run test:site` (`node --test`, no packages). Key storage (sessionStorage by default, localStorage only when remembered, Remove clears both), model choice, key format messages, template fix plan order and text, the Claude request (no key in it, structured output, fallbacks), the SDK client built from the visitor's key with a fake SDK, refusal and cut-off replies, API errors that never repeat the key, the page's script references and key dialog, and that `app.js` hands the key only to the Claude call |
 | `tests/cli.test.ts` | 4 | `audit <url> --format html,pdf,json` writes all three files with empty stderr and exit code 0; invalid URL gives exit 2; unknown format gives exit 2; `--fail-under` gives exit 1 |
 
 Planted defects in the broken fixture, each with its own assertion: 404 and 500 links (with the page they were found on), a link that times out, an image without alt, an oversized image (1.3 MB), an image without width/height, broken image sources (404 and an unreachable `http://localhost:1/`), a slow response (1.5 s), a heavy page (over 1 MB), too many requests (36), a render-blocking script, missing compression, missing caching headers, a missing title, a title that is too long, a missing meta description, multiple h1s, a missing h1, a missing canonical, a missing `lang`, a missing phone viewport tag, `noindex`, a missing sitemap, missing Open Graph tags, missing HSTS, CSP, X-Content-Type-Options, frame protection and Referrer-Policy, mixed content, cookies without Secure/HttpOnly/SameSite, axe image-alt, label, html-has-lang and link-name violations, skipped heading levels, low contrast (1.92:1) and "click here" link text. The robots-disallowed `/private/secret.html` must not be crawled or requested.
@@ -54,6 +57,18 @@ That run used the laptop's own `src/report/` files, which `.gitignore` kept out 
 - A type check of `src/`, `tests/` and `scripts/` with TypeScript 6.0 and stub types for the missing packages showed no errors in the new or changed files.
 
 Run `npm install && npm run typecheck && npm test` before relying on the numbers above.
+
+## Open-source branch run (2026-12-29, Linux, Node 22.24, no `node_modules`)
+
+Packages could not be installed on this machine, so vitest, jsdom, axe-core, pdfkit, Playwright and selfsigned were not available.
+
+- `npm run test:site`: **10 passed, 0 failed**.
+- With a small vitest-to-`node:test` shim kept outside the repository: `tests/api.test.ts` 8 passed, `tests/robots.test.ts` 6 passed, `tests/safety.test.ts` 10 passed, `tests/scoring.test.ts` 7 passed, and the five fake-audit tests of `tests/server.test.ts` (run from a temporary copy without the jsdom and selfsigned imports) 5 passed. 0 failed.
+- Not run here (their packages are missing): `broken-site`, `clean-site`, `reports`, `cli`, and the real-audit parts of `server`.
+- `src/server.ts` and `tests/api.test.ts` type-check with TypeScript 6.0 and `@types/node`; the only error left in those two files is the missing `vitest` package.
+- `node --check` passes for `site/app.js`, `site/plan.js` and `site/config.js`.
+
+CI runs the full suite with packages installed.
 
 ## Manual checks done (2026-12-27)
 
