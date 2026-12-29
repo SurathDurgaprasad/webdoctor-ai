@@ -1,8 +1,13 @@
 /**
  * Web front end (ported from the WebDoctor AI cloud build): a form that queues
  * an audit, a status page that refreshes itself, and the finished HTML, PDF
- * and JSON reports. No framework. Put it behind a reverse proxy with TLS in
- * production (Render does this for you).
+ * and JSON reports, plus a small JSON API (/api/*) with CORS for the static
+ * front end in site/ (GitHub Pages), which the server also serves at /app/.
+ * No framework. Put it behind a reverse proxy with TLS in production
+ * (Hugging Face Spaces does this for you).
+ *
+ * The server never sees a Claude API key: the optional AI fix plan is written
+ * in the visitor's browser with the visitor's own key (see site/plan.js).
  *
  *   npm run serve            # development, runs src/server.ts with tsx
  *   npm run build && npm start   # production, runs dist/server.js
@@ -35,8 +40,12 @@ export interface ServerConfig {
   timeoutMs: number;
   /** Finished jobs kept (oldest removed, with their files, beyond this). */
   maxJobs: number;
-  /** Trust the first X-Forwarded-For address (set when behind Render or another proxy). */
+  /** Trust the first X-Forwarded-For address (set when behind Hugging Face Spaces or another proxy). */
   trustProxy: boolean;
+  /** Extra origins allowed to call /api/* (GitHub Pages and localhost are always allowed). */
+  corsOrigins: string[];
+  /** Folder with the static front end, served at /app/. Unset: /app/ is not served. */
+  siteDir?: string;
   /** Injected in tests; defaults to the real audit, PDF writer and DNS lookup. */
   runAudit?: AuditRunner;
   writePdf?: PdfWriter;
@@ -55,8 +64,35 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): ServerConfi
     timeoutMs: num(env.WEBDOCTOR_TIMEOUT_MS, 10000),
     maxJobs: num(env.WEBDOCTOR_MAX_JOBS, 200),
     trustProxy: env.WEBDOCTOR_TRUST_PROXY !== '0',
+    corsOrigins: (env.WEBDOCTOR_CORS_ORIGINS ?? '').split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean),
+    siteDir: env.WEBDOCTOR_SITE_DIR ? path.resolve(env.WEBDOCTOR_SITE_DIR) : fs.existsSync(path.resolve('site/index.html')) ? path.resolve('site') : undefined,
   };
 }
+
+/** The GitHub Pages origin of the public front end. */
+export const PAGES_ORIGIN = 'https://surathdurgaprasad.github.io';
+
+/** Origins that may call the JSON API from a browser: GitHub Pages, localhost and any extra ones configured. */
+export function isAllowedOrigin(origin: string | undefined, extra: string[] = []): boolean {
+  if (!origin) return false;
+  if (origin === PAGES_ORIGIN || extra.includes(origin)) return true;
+  return /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/.test(origin);
+}
+
+/** Files of the static front end that /app/ serves; nothing else in the folder is reachable. */
+const SITE_FILES: Record<string, string> = {
+  'index.html': 'text/html; charset=utf-8',
+  'config.js': 'text/javascript; charset=utf-8',
+  'app.js': 'text/javascript; charset=utf-8',
+  'plan.js': 'text/javascript; charset=utf-8',
+  'report.html': 'text/html; charset=utf-8',
+  'sample-report.json': 'application/json; charset=utf-8',
+};
+
+/** CSP for /app/: fonts from Google, the Claude SDK from esm.sh, AI calls straight to api.anthropic.com. */
+const APP_CSP =
+  "default-src 'self'; script-src 'self' https://esm.sh; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+  "font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://esm.sh https://api.anthropic.com; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'";
 
 type JobState = 'queued' | 'running' | 'done' | 'failed';
 export interface Job {
@@ -145,7 +181,7 @@ const READS: [string, string][] = [
   ['Accessibility', 'WCAG rules with axe-core, heading order, contrast and vague link text.'],
 ];
 
-function homePage(error = '', value = ''): string {
+function homePage(error = '', value = '', app = false): string {
   return page(
     'WebDoctor AI: free website check',
     `<section class="hero" aria-labelledby="hero-title">
@@ -158,7 +194,8 @@ function homePage(error = '', value = ''): string {
 <div class="row"><input id="u" type="url" name="url" required autocomplete="url" spellcheck="false" placeholder="https://www.yourbusiness.in" value="${esc(value)}" aria-describedby="u-help${error ? ' u-err' : ''}"${error ? ' aria-invalid="true"' : ''}><button class="btn" type="submit">Check my website</button></div>
 ${error ? `<p class="err" id="u-err" role="alert">${esc(error)}</p>` : ''}
 </form>
-<p class="fine">A check reads up to 10 public pages and usually takes under a minute.</p>
+<p class="fine">A check reads up to 10 public pages and usually takes under a minute. Free and open source.</p>
+${app ? '<p class="fine"><a href="/app/">Open the full app</a> for a fix plan written by Claude with your own API key.</p>' : ''}
 </div>
 <figure class="card" aria-labelledby="reads-title">
 <div class="card-head"><b id="reads-title">Check-up sheet</b>${ECG}<span>Six areas, each scored 0 to 100</span></div>
@@ -168,7 +205,7 @@ ${error ? `<p class="err" id="u-err" role="alert">${esc(error)}</p>` : ''}
   );
 }
 
-function statusPage(job: Job): string {
+function statusPage(job: Job, app = false): string {
   const head = (label: string) => `<div class="card-head"><b>${label}</b>${ECG}</div>`;
   if (job.state === 'done') {
     const score = job.score ?? 0;
@@ -179,7 +216,7 @@ function statusPage(job: Job): string {
 <p class="score-line">Overall score: <b>${job.score}/100</b></p><p class="verdict">${verdict(score)}</p>
 <p class="links"><a class="btn" href="/jobs/${job.id}/report.html">View report</a><a class="btn ghost" href="/jobs/${job.id}/report.pdf">Download PDF</a><a class="btn ghost" href="/jobs/${job.id}/report.json">JSON</a></p>
 </div></div>
-<p class="again"><a href="/">Check another site</a></p></section>`,
+<p class="again"><a href="/">Check another site</a>${app ? ` or <a href="/app/?job=${job.id}">get a fix plan for this report</a>` : ''}</p></section>`,
     );
   }
   if (job.state === 'failed') {
@@ -304,10 +341,57 @@ export function createWebServer(cfg: ServerConfig): WebServer {
     }
   };
 
+  /** Checks the address and the client's hourly limit, then queues an audit. */
+  const startJob = async (target: string, req: IncomingMessage): Promise<{ job: Job } | { status: number; message: string }> => {
+    try {
+      await assertSafeTarget(target, { allowPrivate: cfg.allowPrivate, allowedHosts: cfg.allowedHosts, resolve: cfg.resolve });
+    } catch (err) {
+      return { status: 400, message: err instanceof UnsafeTargetError ? err.message : 'Enter a full address starting with https://' };
+    }
+    const forwarded = cfg.trustProxy ? (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0].trim() : undefined;
+    const ip = forwarded || req.socket.remoteAddress || 'unknown';
+    if (rateLimited(ip)) return { status: 429, message: 'You have run several checks in the last hour. Please try again later.' };
+    const job: Job = { id: randomUUID(), url: new URL(target).href, state: 'queued', createdAt: Date.now() };
+    jobs.set(job.id, job);
+    queue.push(job);
+    pump();
+    return { job };
+  };
+
+  /** CORS headers for a browser call from an allowed origin (none otherwise). */
+  const cors = (req: IncomingMessage): Record<string, string> => {
+    const origin = req.headers.origin;
+    if (!isAllowedOrigin(origin, cfg.corsOrigins)) return { vary: 'Origin' };
+    return { 'access-control-allow-origin': origin!, vary: 'Origin' };
+  };
+
+  const sendJson = (req: IncomingMessage, res: ServerResponse, status: number, body: unknown): void => {
+    res.writeHead(status, {
+      'content-type': 'application/json; charset=utf-8',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+      'cache-control': 'no-store',
+      ...cors(req),
+    });
+    res.end(JSON.stringify(body));
+  };
+
+  const jobJson = (job: Job) => ({
+    id: job.id,
+    url: job.url,
+    state: job.state,
+    ...(job.score !== undefined ? { score: job.score } : {}),
+    ...(job.error ? { error: job.error } : {}),
+    statusPage: `/jobs/${job.id}`,
+    ...(job.state === 'done'
+      ? { files: { html: `/jobs/${job.id}/report.html`, pdf: `/jobs/${job.id}/report.pdf`, json: `/jobs/${job.id}/report.json` } }
+      : {}),
+  });
+
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? '/', 'http://localhost');
-      if (req.method === 'GET' && url.pathname === '/') return send(res, 200, homePage());
+      if (req.method === 'GET' && url.pathname === '/') return send(res, 200, homePage('', '', Boolean(cfg.siteDir)));
       if (req.method === 'GET' && url.pathname === '/healthz') return send(res, 200, 'ok', { 'content-type': 'text/plain; charset=utf-8' });
 
       if (req.method === 'POST' && url.pathname === '/audit') {
@@ -317,20 +401,71 @@ export function createWebServer(cfg: ServerConfig): WebServer {
         } catch {
           return send(res, 413, homePage('That request was too large.'));
         }
-        try {
-          await assertSafeTarget(target, { allowPrivate: cfg.allowPrivate, allowedHosts: cfg.allowedHosts, resolve: cfg.resolve });
-        } catch (err) {
-          return send(res, 400, homePage(err instanceof UnsafeTargetError ? err.message : 'Enter a full address starting with https://', target));
-        }
-        const forwarded = cfg.trustProxy ? (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0].trim() : undefined;
-        const ip = forwarded || req.socket.remoteAddress || 'unknown';
-        if (rateLimited(ip)) return send(res, 429, homePage('You have run several checks in the last hour. Please try again later.', target));
-        const job: Job = { id: randomUUID(), url: new URL(target).href, state: 'queued', createdAt: Date.now() };
-        jobs.set(job.id, job);
-        queue.push(job);
-        pump();
-        res.writeHead(303, { location: `/jobs/${job.id}` }).end();
+        const started = await startJob(target, req);
+        if (!('job' in started)) return send(res, started.status, homePage(started.message, target));
+        res.writeHead(303, { location: `/jobs/${started.job.id}` }).end();
         return;
+      }
+
+      // JSON API for the static front end (site/), with CORS for GitHub Pages and localhost.
+      if (url.pathname.startsWith('/api/')) {
+        if (req.method === 'OPTIONS') {
+          const allowed = cors(req);
+          res.writeHead(204, {
+            ...allowed,
+            ...(allowed['access-control-allow-origin']
+              ? {
+                  'access-control-allow-methods': 'GET, POST, OPTIONS',
+                  'access-control-allow-headers': 'content-type, x-anthropic-key',
+                  'access-control-max-age': '600',
+                }
+              : {}),
+          });
+          return void res.end();
+        }
+        if (req.method === 'GET' && url.pathname === '/api/health') {
+          return sendJson(req, res, 200, { ok: true, service: 'webdoctor', maxPages: cfg.maxPages, ratePerHour: cfg.ratePerHour });
+        }
+        if (req.method === 'POST' && url.pathname === '/api/audit') {
+          let target: string;
+          try {
+            const body = JSON.parse(await readBody(req)) as { url?: unknown };
+            target = typeof body.url === 'string' ? body.url.trim() : '';
+          } catch (err) {
+            const tooBig = err instanceof Error && err.message === 'Body too large';
+            return sendJson(req, res, tooBig ? 413 : 400, { error: tooBig ? 'That request was too large.' : 'Send JSON like {"url": "https://www.example.com"}.' });
+          }
+          const started = await startJob(target, req);
+          if (!('job' in started)) return sendJson(req, res, started.status, { error: started.message });
+          return sendJson(req, res, 202, jobJson(started.job));
+        }
+        const am = /^\/api\/jobs\/([0-9a-f-]{36})$/.exec(url.pathname);
+        if (req.method === 'GET' && am) {
+          const job = jobs.get(am[1]);
+          if (!job) return sendJson(req, res, 404, { error: 'Report not found. Reports are kept only while the server runs.' });
+          return sendJson(req, res, 200, jobJson(job));
+        }
+        return sendJson(req, res, 404, { error: 'Unknown API address.' });
+      }
+
+      // The static front end, for a server that has the site/ folder (the Docker image does).
+      if (req.method === 'GET' && cfg.siteDir && (url.pathname === '/app' || url.pathname.startsWith('/app/'))) {
+        if (url.pathname === '/app') {
+          res.writeHead(301, { location: '/app/' }).end();
+          return;
+        }
+        const name = url.pathname.slice('/app/'.length) || 'index.html';
+        const type = SITE_FILES[name];
+        const body = type ? await fs.promises.readFile(path.join(cfg.siteDir, name)).catch(() => null) : null;
+        if (!type || !body) return send(res, 404, notFound('Page not found', '<a href="/app/">Open the WebDoctor app</a>'));
+        res.writeHead(200, {
+          'content-type': type,
+          'x-content-type-options': 'nosniff',
+          'referrer-policy': 'no-referrer',
+          'cache-control': 'no-cache',
+          ...(type.startsWith('text/html') ? { 'content-security-policy': APP_CSP } : {}),
+        });
+        return void res.end(body);
       }
 
       const m = /^\/jobs\/([0-9a-f-]{36})(?:\/(report\.(?:html|pdf|json)))?$/.exec(url.pathname);
@@ -338,22 +473,23 @@ export function createWebServer(cfg: ServerConfig): WebServer {
         const job = jobs.get(m[1]);
         if (!job) return send(res, 404, notFound('Report not found', 'Reports are kept only while the server runs. <a href="/">Start a new check</a>'));
         const file = m[2];
-        if (!file) return send(res, 200, statusPage(job));
-        if (job.state !== 'done') return send(res, 404, 'Not ready', { 'content-type': 'text/plain; charset=utf-8' });
+        if (!file) return send(res, 200, statusPage(job, Boolean(cfg.siteDir)));
+        if (job.state !== 'done') return send(res, 404, 'Not ready', { 'content-type': 'text/plain; charset=utf-8', ...cors(req) });
         const body = await fs.promises.readFile(path.join(cfg.dataDir, job.id, file)).catch(() => null);
-        if (!body) return send(res, 404, 'Not found', { 'content-type': 'text/plain; charset=utf-8' });
+        if (!body) return send(res, 404, 'Not found', { 'content-type': 'text/plain; charset=utf-8', ...cors(req) });
         res.writeHead(200, {
           'content-type': FILE_TYPES[file],
           'x-content-type-options': 'nosniff',
           'referrer-policy': 'no-referrer',
           'content-security-policy': "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'",
           ...(file === 'report.pdf' ? { 'content-disposition': 'inline; filename="webdoctor-report.pdf"' } : {}),
+          ...(file === 'report.json' ? cors(req) : {}),
         });
         return void res.end(body);
       }
       send(res, 404, notFound('Page not found', '<a href="/">Start a website check</a>'));
     } catch (err) {
-      console.error(err);
+      console.error('request failed:', err instanceof Error ? err.message : 'unknown error');
       if (!res.headersSent) send(res, 500, page('Error', '<section class="status"><h1>Something went wrong</h1><p class="again"><a href="/">Start a new check</a></p></section>'));
       else res.end();
     }
@@ -369,7 +505,8 @@ export function createWebServer(cfg: ServerConfig): WebServer {
 const isMain = process.argv[1] !== undefined && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
 if (isMain) {
   const cfg = configFromEnv();
-  const port = Number(process.env.PORT ?? 8080);
+  // 7860 is the port Hugging Face Spaces expects; set PORT to use another.
+  const port = Number(process.env.PORT ?? 7860);
   fs.mkdirSync(cfg.dataDir, { recursive: true });
   createWebServer(cfg).server.listen(port, () => {
     console.log(`WebDoctor AI on http://localhost:${port} (reports in ${cfg.dataDir}${cfg.allowPrivate ? ', private targets ALLOWED' : ''})`);
