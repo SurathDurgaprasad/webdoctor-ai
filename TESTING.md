@@ -9,6 +9,8 @@ npm run typecheck   # tsc on src/ and on src + tests + scripts
 npm run build       # compile to dist/
 ```
 
+The same commands work on Windows, Linux and macOS. `npm test` needs a Playwright Chromium for one PDF test: `npx playwright install chromium` (CI uses `npx playwright install --with-deps chromium` on Ubuntu).
+
 The suite makes no real network calls. `tests/helpers/no-network.ts` is a vitest setup file that patches `net`, `tls` and `http.Agent` so that any connection to a host other than localhost/127.0.0.1/::1 throws and is recorded. One test asserts that nothing was recorded. The fixture sites are served on random localhost ports by `tests/helpers/fixture-server.ts`. HTTPS uses a throwaway self-signed certificate made at test time with `selfsigned`; it is never written to disk. Test files run one at a time (`fileParallelism: false`) because the PDF and CLI tests start Chromium and child processes.
 
 ## What is covered
@@ -17,12 +19,14 @@ The suite makes no real network calls. `tests/helpers/no-network.ts` is a vitest
 | --- | --- | --- |
 | `tests/robots.test.ts` | 6 | robots.txt groups, Allow vs Disallow precedence, user-agent matching, Sitemap lines, empty file |
 | `tests/scoring.test.ts` | 7 | 0-100 scoring, severity weighting, multi-URL penalty, clamping, category isolation, overall mean |
-| `tests/broken-site.test.ts` | 44 | Every planted defect in `fixtures/broken-site/` is detected (list below), robots.txt is respected, no non-loopback connections, finding quality (severity, why/fix text, affected URLs), low scores, "not HTTPS" when the site is served over plain HTTP, critical finding when the start page returns 404 |
+| `tests/broken-site.test.ts` | 45 | Every planted defect in `fixtures/broken-site/` is detected (list below), robots.txt is respected, no non-loopback connections, finding quality (severity, why/fix text, affected URLs), low scores, "not HTTPS" when the site is served over plain HTTP, critical finding when the start page returns 404 |
 | `tests/clean-site.test.ts` | 3 | `fixtures/clean-site/` (HTTPS with all headers) crawls 3 pages, scores at least 90 in every area and at least 95 overall, and has no critical or high findings |
 | `tests/reports.test.ts` | 7 | JSON validates against `schema/report.schema.json` (Ajv 2020) and the schema rejects a bad severity; HTML contains the target, score and every finding title, escapes page-derived text, and loads no external CSS or JS; PDF via Chromium (`%PDF-` header) and the forced pdfkit fallback |
+| `tests/safety.test.ts` | 10 | SSRF guard: private/loopback/link-local/CGNAT/multicast addresses, schemes, embedded credentials, allow-list, unknown hosts (DNS is faked), and `fetchUrl` with `blockPrivate` refusing 127.0.0.1 and localhost before connecting |
+| `tests/server.test.ts` | 7 | Web server with a fake audit: form and `/healthz` headers, private and bad addresses refused, queue then HTML/JSON/PDF downloads with CSP, no other files served, per-IP rate limit; with the real audit: the clean fixture end to end; `runAudit` with `blockPrivate` refuses a loopback site |
 | `tests/cli.test.ts` | 4 | `audit <url> --format html,pdf,json` writes all three files with empty stderr and exit code 0; invalid URL gives exit 2; unknown format gives exit 2; `--fail-under` gives exit 1 |
 
-Planted defects in the broken fixture, each with its own assertion: 404 and 500 links (with the page they were found on), a link that times out, an image without alt, an oversized image (1.3 MB), an image without width/height, broken image sources (404 and an unreachable `http://localhost:1/`), a slow response (1.5 s), a heavy page (over 1 MB), too many requests (36), a render-blocking script, missing compression, missing caching headers, a missing title, a title that is too long, a missing meta description, multiple h1s, a missing h1, a missing canonical, a missing `lang`, `noindex`, a missing sitemap, missing Open Graph tags, missing HSTS, CSP, X-Content-Type-Options, frame protection and Referrer-Policy, mixed content, cookies without Secure/HttpOnly/SameSite, axe image-alt, label, html-has-lang and link-name violations, skipped heading levels, low contrast (1.92:1) and "click here" link text. The robots-disallowed `/private/secret.html` must not be crawled or requested.
+Planted defects in the broken fixture, each with its own assertion: 404 and 500 links (with the page they were found on), a link that times out, an image without alt, an oversized image (1.3 MB), an image without width/height, broken image sources (404 and an unreachable `http://localhost:1/`), a slow response (1.5 s), a heavy page (over 1 MB), too many requests (36), a render-blocking script, missing compression, missing caching headers, a missing title, a title that is too long, a missing meta description, multiple h1s, a missing h1, a missing canonical, a missing `lang`, a missing phone viewport tag, `noindex`, a missing sitemap, missing Open Graph tags, missing HSTS, CSP, X-Content-Type-Options, frame protection and Referrer-Policy, mixed content, cookies without Secure/HttpOnly/SameSite, axe image-alt, label, html-has-lang and link-name violations, skipped heading levels, low contrast (1.92:1) and "click here" link text. The robots-disallowed `/private/secret.html` must not be crawled or requested.
 
 ## Latest run (2026-12-27)
 
@@ -38,6 +42,18 @@ Planted defects in the broken fixture, each with its own assertion: 404 and 500 
 ```
 
 **71 passed, 0 failed, 0 skipped**, in 6 test files. `npm run typecheck` exited with 0 errors and `npm run build` succeeded in the same session.
+
+That run used the laptop's own `src/report/` files, which `.gitignore` kept out of git. The ones in this repository were written again on 2026-12-29 for the same API (`renderHtml`, `toJson`, `writePdf`), so they can differ from the laptop's. That run was also before the server, SSRF guard and viewport check were added. The suite now has **89 tests in 8 files**. It has not yet been run with vitest after these changes.
+
+### Partial run without dependencies (2026-12-29, Linux, Node 22.24)
+
+`node_modules` was not installed on that machine, so vitest, jsdom and Playwright were not available. With a small vitest-to-`node:test` shim and jsdom/pdfkit/Playwright stubbed out (not part of the repo):
+
+- `tests/safety.test.ts`: 10 passed, 0 failed.
+- `tests/server.test.ts`: 6 passed, 1 failed. The failure is "audits the clean fixture end to end", which needs the real jsdom.
+- A type check of `src/`, `tests/` and `scripts/` with TypeScript 6.0 and stub types for the missing packages showed no errors in the new or changed files.
+
+Run `npm install && npm run typecheck && npm test` before relying on the numbers above.
 
 ## Manual checks done (2026-12-27)
 
