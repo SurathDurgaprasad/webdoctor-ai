@@ -7,6 +7,8 @@
 import http from 'node:http';
 import https from 'node:https';
 import zlib from 'node:zlib';
+import { isIP } from 'node:net';
+import { isPrivateAddress, publicOnlyLookup } from './safety.js';
 
 export interface FetchResult {
   /** URL that was requested first. */
@@ -34,9 +36,26 @@ export interface FetchOptions {
   userAgent: string;
   maxRedirects?: number;
   maxBodyBytes?: number;
+  /** Refuse hosts that are or resolve to private/loopback addresses (SSRF guard for the web server). */
+  blockPrivate?: boolean;
 }
 
 function once(url: URL, opts: FetchOptions): Promise<Omit<FetchResult, 'requestedUrl' | 'redirects' | 'url'> & { location?: string }> {
+  if (opts.blockPrivate) {
+    const host = url.hostname.replace(/^\[|\]$/g, '');
+    if (isIP(host) && isPrivateAddress(host)) {
+      return Promise.resolve({
+        status: 0,
+        headers: {},
+        setCookies: [],
+        body: Buffer.alloc(0),
+        transferBytes: 0,
+        timeMs: 0,
+        error: 'network',
+        errorMessage: `Refused: ${host} is a private address`,
+      });
+    }
+  }
   return new Promise((resolve) => {
     const started = performance.now();
     const lib = url.protocol === 'https:' ? https : http;
@@ -70,6 +89,7 @@ function once(url: URL, opts: FetchOptions): Promise<Omit<FetchResult, 'requeste
         },
         rejectUnauthorized: !opts.insecureTls,
         agent: false,
+        ...(opts.blockPrivate ? { lookup: publicOnlyLookup as unknown as http.RequestOptions['lookup'] } : {}),
       },
       (res) => {
         const chunks: Buffer[] = [];
@@ -128,9 +148,17 @@ export async function fetchUrl(input: string, opts: FetchOptions): Promise<Fetch
     const r = await once(current, opts);
     totalTime += r.timeMs;
     if (r.status >= 300 && r.status < 400 && r.location && redirects.length < maxRedirects) {
-      redirects.push(current.href);
-      current = new URL(r.location, current);
-      continue;
+      let next: URL;
+      try {
+        next = new URL(r.location, current);
+      } catch {
+        next = current;
+      }
+      if (next !== current && (next.protocol === 'http:' || next.protocol === 'https:')) {
+        redirects.push(current.href);
+        current = next;
+        continue;
+      }
     }
     const { location: _ignored, ...rest } = r;
     return { ...rest, timeMs: totalTime, requestedUrl: input, url: current.href, redirects };

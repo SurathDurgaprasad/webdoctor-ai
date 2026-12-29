@@ -64,6 +64,8 @@ export interface AuditOptions {
   /** Also check links/resources on other origins. Default true. */
   checkExternal?: boolean;
   userAgent?: string;
+  /** Refuse private/loopback hosts on every request (SSRF guard; the web server turns this on). */
+  blockPrivate?: boolean;
   /** Called with progress messages. */
   onProgress?: (msg: string) => void;
 }

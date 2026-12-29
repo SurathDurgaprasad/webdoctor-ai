@@ -2,13 +2,16 @@
   "name": "webdoctor",
   "version": "0.1.0",
   "description": "Website auditor CLI: broken links, images, speed, SEO, security and accessibility with HTML/PDF/JSON reports",
-  "main": "dist/index.js",
+  "main": "dist/audit.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.tests.json",
     "audit": "tsx src/cli.ts audit",
-    "demo": "tsx scripts/demo.ts"
+    "demo": "tsx scripts/demo.ts",
+    "serve": "tsx src/server.ts",
+    "start": "node dist/server.js",
+    "site:sample": "tsx scripts/demo.ts && node -e \"require('fs').copyFileSync('output/broken-site/report.html','site/report.html')\""
   },
   "license": "MIT",
   "type": "module",

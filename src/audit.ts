@@ -25,7 +25,7 @@ export async function runAudit(targetUrl: string, options: AuditOptions = {}): P
   const checkLinksOpt = options.checkLinks ?? true;
   const checkExternal = options.checkExternal ?? true;
   const userAgent = options.userAgent ?? process.env.WEBDOCTOR_USER_AGENT ?? DEFAULT_USER_AGENT;
-  const fetchOpts: FetchOptions = { timeoutMs, insecureTls: options.insecureTls, userAgent };
+  const fetchOpts: FetchOptions = { timeoutMs, insecureTls: options.insecureTls, userAgent, blockPrivate: options.blockPrivate };
   const progress = options.onProgress;
 
   const result = await crawl(targetUrl, { maxPages, concurrency, fetch: fetchOpts, onProgress: progress });
