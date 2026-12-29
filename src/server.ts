@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { CSS, escapeHtml as esc, renderHtml } from './report/html.js';
+import { TOKENS, band, escapeHtml as esc, renderHtml, verdict } from './report/html.js';
 import { toJson } from './report/json.js';
 import { assertSafeTarget, UnsafeTargetError } from './safety.js';
 import type { AuditOptions, Report } from './types.js';
@@ -74,22 +74,135 @@ const FILE_TYPES: Record<string, string> = {
   'report.json': 'application/json; charset=utf-8',
 };
 
+/** Styles for the server's own pages (form, status, result); tokens come from the report. */
+const APP_CSS = `
+body{font-size:17px;overflow-x:clip}
+.wrap{max-width:1180px;margin:0 auto;padding:0 clamp(16px,4vw,40px)}
+.top{display:flex;align-items:center;padding:16px 0}
+.rx{width:40px;height:40px;font-size:24px}
+main{display:block;padding:20px 0 64px}
+h1{font-size:clamp(32px,4.8vw,56px);font-weight:800;letter-spacing:-.02em;line-height:1.05;margin:0}
+p{margin:0}
+.hero{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);gap:clamp(28px,4.5vw,72px);align-items:center}
+.lede{font-size:19px;color:var(--ink2);max-width:44ch;margin:20px 0 28px}
+.form label{display:block;font-weight:700;margin-bottom:4px}
+.help{font-size:15px;color:var(--ink2);margin-bottom:10px;max-width:52ch}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+.row input{flex:1 1 260px;min-height:54px;padding:0 16px;font:inherit;font-size:18px;color:var(--ink);background:var(--sheet);border:2px solid var(--line);border-radius:12px}
+.row input:focus-visible{outline:none;border-color:var(--rx);box-shadow:0 0 0 4px var(--rx-soft)}
+.row input[aria-invalid=true]{border-color:var(--now)}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:54px;padding:0 24px;font:inherit;font-weight:700;font-size:18px;border-radius:12px;border:2px solid var(--rx);background:var(--rx);color:var(--rx-on);cursor:pointer;text-decoration:none}
+.btn:hover{background:color-mix(in oklab,var(--rx) 86%,var(--ink))}
+.btn.ghost{background:transparent;color:var(--rx)}.btn.ghost:hover{background:var(--rx-soft)}
+.err{margin-top:12px;color:var(--now);font-weight:700;max-width:52ch}
+.fine{margin-top:22px;font-size:15px;color:var(--ink2);max-width:52ch}
+.card{background:var(--sheet);border:1px solid var(--line);border-radius:6px 6px 18px 18px;box-shadow:0 30px 60px -30px rgba(20,26,46,.35),0 2px 0 var(--line);margin:0}
+.hero .card{rotate:.6deg}
+.card-head{display:flex;justify-content:space-between;align-items:center;gap:8px 16px;flex-wrap:wrap;padding:12px 20px;border-bottom:1px solid var(--line);font-size:14px;color:var(--ink2);border-radius:6px 6px 0 0;
+ background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:11px 11px}
+.card-head b{color:var(--ink);font-size:15px}
+.ecg{flex:1 1 120px;height:28px;max-width:220px}.ecg path{fill:none;stroke:var(--now);stroke-width:2.2;stroke-linejoin:round}
+.card-body{padding:18px 20px 22px}
+.hero .card-body>p:first-child{font:700 19px/1.25 var(--hand);color:var(--rx)}
+.reads{list-style:none;margin:10px 0 0;padding:0}
+.reads li{display:grid;gap:2px;padding:10px 0;border-top:1px solid var(--line)}
+.reads b{font-weight:700}.reads span{font-size:14.5px;color:var(--ink2);line-height:1.45}
+.status{max-width:760px}
+.status h1{font-size:clamp(28px,4vw,44px);word-break:break-word;margin-bottom:12px}
+.status .card{margin-top:28px}
+.status .card-body p+p{margin-top:8px}
+.score-line{font-size:18px;color:var(--ink2);margin-top:14px}
+.score-line b{display:block;font-size:clamp(64px,10vw,96px);font-weight:800;line-height:1;letter-spacing:-.03em;color:var(--band)}
+.verdict{font:700 24px/1.2 var(--hand);color:var(--band);margin-top:4px}
+.links{display:flex;flex-wrap:wrap;gap:10px;margin-top:26px}
+.again{margin-top:22px}
+.foot{padding:28px 0 48px;border-top:1px solid var(--line);color:var(--ink2);font-size:14.5px}
+@media (max-width:900px){.hero{grid-template-columns:minmax(0,1fr)}.hero .card{rotate:0deg}}
+@media (prefers-reduced-motion:no-preference){.busy .ecg path{stroke-dasharray:24 220;animation:beat 1.6s linear infinite}@keyframes beat{to{stroke-dashoffset:-244}}}
+`;
+
+const FONTS =
+  '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>' +
+  '<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400..800&family=Kalam:wght@700&display=swap" rel="stylesheet">';
+
+const ECG =
+  '<svg class="ecg" viewBox="0 0 220 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0 20 H38 L44 20 L49 7 L55 31 L60 20 H110 L116 20 L121 7 L127 31 L132 20 H182 L188 20 L193 7 L199 31 L204 20 H220"/></svg>';
+
 function page(title: string, body: string, refresh = false): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${refresh ? '<meta http-equiv="refresh" content="3">' : ''}<title>${esc(title)}</title><style>${CSS}
-form{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0}input[type=url]{flex:1 1 320px;font:inherit;padding:12px 14px;border:2px solid var(--ink);border-radius:6px}
-button{font:inherit;font-weight:700;padding:12px 20px;border:0;border-radius:6px;background:var(--green);color:#fff;cursor:pointer}button:focus-visible,input:focus-visible{outline:3px solid var(--high);outline-offset:2px}
-.sr{position:absolute;left:-9999px}.err{color:var(--crit);font-weight:600}.links a{margin-right:18px;font-weight:600;color:var(--green)}</style></head><body><div class="sheet"><header class="mast"><div class="brand"><span class="rx" aria-hidden="true">℞</span> WebDoctor AI</div></header>${body}</div></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${refresh ? '<meta http-equiv="refresh" content="3">' : ''}<title>${esc(title)}</title>${FONTS}<style>${TOKENS}${APP_CSS}</style></head>
+<body><div class="wrap"><header class="top"><a class="brand" href="/"><span class="rx" aria-hidden="true">℞</span>WebDoctor AI</a></header>
+<main id="main">${body}</main>
+<footer class="foot">Only check websites you own or manage. We read public pages only, follow robots.txt and never submit forms.</footer></div></body></html>`;
 }
+
+/** What the check-up reads, shown beside the form. */
+const READS: [string, string][] = [
+  ['Links', 'Pages not found, server errors and links that never finish loading.'],
+  ['Images', 'Missing descriptions, files over 300 KB and pictures that fail to load.'],
+  ['Speed', 'Server time, page weight, blocking scripts, compression and caching.'],
+  ['Search (SEO)', 'Titles, descriptions, headings, phone viewport, sitemap and sharing tags.'],
+  ['Security', 'HTTPS, security headers, mixed content and cookie settings.'],
+  ['Accessibility', 'WCAG rules with axe-core, heading order, contrast and vague link text.'],
+];
 
 function homePage(error = '', value = ''): string {
   return page(
     'WebDoctor AI: free website check',
-    `<h1 style="margin-top:32px">Check your website for problems that cost you customers</h1>
-<p>Enter your web address. We check broken links and images, speed, search basics, security and accessibility, then explain each problem in plain language with how to fix it.</p>
-<form method="post" action="/audit"><label class="sr" for="u">Website address</label>
-<input id="u" type="url" name="url" required placeholder="https://www.yourbusiness.in" value="${esc(value)}"><button type="submit">Check my website</button></form>
-${error ? `<p class="err" role="alert">${esc(error)}</p>` : ''}<p class="small">Only check sites you own or manage. We read public pages only, follow robots.txt and never submit forms.</p>`,
+    `<section class="hero" aria-labelledby="hero-title">
+<div>
+<h1 id="hero-title">Check your website for problems that cost you customers</h1>
+<p class="lede">Enter your web address. WebDoctor reads your pages like a doctor reads vital signs, then explains each problem in plain language: why it matters and how to fix it, with a PDF to hand to your developer.</p>
+<form class="form" method="post" action="/audit">
+<label for="u">Your website address</label>
+<p class="help" id="u-help">Start with https://, for example https://www.yourbusiness.in</p>
+<div class="row"><input id="u" type="url" name="url" required autocomplete="url" spellcheck="false" placeholder="https://www.yourbusiness.in" value="${esc(value)}" aria-describedby="u-help${error ? ' u-err' : ''}"${error ? ' aria-invalid="true"' : ''}><button class="btn" type="submit">Check my website</button></div>
+${error ? `<p class="err" id="u-err" role="alert">${esc(error)}</p>` : ''}
+</form>
+<p class="fine">A check reads up to 10 public pages and usually takes under a minute.</p>
+</div>
+<figure class="card" aria-labelledby="reads-title">
+<div class="card-head"><b id="reads-title">Check-up sheet</b>${ECG}<span>Six areas, each scored 0 to 100</span></div>
+<div class="card-body"><p>What we read on every page</p><ul class="reads">${READS.map(([h, d]) => `<li><b>${esc(h)}</b><span>${esc(d)}</span></li>`).join('')}</ul></div>
+</figure>
+</section>`,
   );
+}
+
+function statusPage(job: Job): string {
+  const head = (label: string) => `<div class="card-head"><b>${label}</b>${ECG}</div>`;
+  if (job.state === 'done') {
+    const score = job.score ?? 0;
+    return page(
+      'Report ready',
+      `<section class="status" aria-labelledby="t"><h1 id="t">Your report for ${esc(job.url)} is ready</h1>
+<div class="card b-${band(score)}">${head('Check-up done')}<div class="card-body">
+<p class="score-line">Overall score: <b>${job.score}/100</b></p><p class="verdict">${verdict(score)}</p>
+<p class="links"><a class="btn" href="/jobs/${job.id}/report.html">View report</a><a class="btn ghost" href="/jobs/${job.id}/report.pdf">Download PDF</a><a class="btn ghost" href="/jobs/${job.id}/report.json">JSON</a></p>
+</div></div>
+<p class="again"><a href="/">Check another site</a></p></section>`,
+    );
+  }
+  if (job.state === 'failed') {
+    return page(
+      'Check failed',
+      `<section class="status" aria-labelledby="t"><h1 id="t">The check could not finish</h1>
+<div class="card b-now">${head('Check-up stopped')}<div class="card-body"><p class="err">${esc(job.error ?? '')}</p></div></div>
+<p class="again"><a class="btn" href="/">Try another address</a></p></section>`,
+    );
+  }
+  return page(
+    'Checking…',
+    `<section class="status" aria-labelledby="t"><h1 id="t">Checking ${esc(job.url)}</h1>
+<div class="card busy">${head(job.state === 'queued' ? 'In the queue' : 'Check-up in progress')}<div class="card-body">
+<p role="status">${job.state === 'queued' ? 'Waiting for a free checker…' : 'Loading pages and running checks. This usually takes under a minute.'}</p>
+<p class="help">This page updates by itself every few seconds. Your report appears here when it is ready.</p>
+</div></div></section>`,
+    true,
+  );
+}
+
+function notFound(message: string, link: string): string {
+  return page('Not found', `<section class="status" aria-labelledby="t"><h1 id="t">${message}</h1><p class="again">${link}</p></section>`);
 }
 
 function send(res: ServerResponse, status: number, body: string, headers: Record<string, string> = {}): void {
@@ -223,26 +336,9 @@ export function createWebServer(cfg: ServerConfig): WebServer {
       const m = /^\/jobs\/([0-9a-f-]{36})(?:\/(report\.(?:html|pdf|json)))?$/.exec(url.pathname);
       if (req.method === 'GET' && m) {
         const job = jobs.get(m[1]);
-        if (!job) return send(res, 404, page('Not found', '<h1>Report not found</h1><p>Reports are kept only while the server runs. <a href="/">Start a new check</a></p>'));
+        if (!job) return send(res, 404, notFound('Report not found', 'Reports are kept only while the server runs. <a href="/">Start a new check</a>'));
         const file = m[2];
-        if (!file) {
-          if (job.state === 'done') {
-            return send(
-              res,
-              200,
-              page(
-                'Report ready',
-                `<h1>Your report for ${esc(job.url)} is ready</h1><p>Overall score: <b>${job.score}/100</b></p><p class="links"><a href="/jobs/${job.id}/report.html">View report</a><a href="/jobs/${job.id}/report.pdf">Download PDF</a><a href="/jobs/${job.id}/report.json">JSON</a></p><p><a href="/">Check another site</a></p>`,
-              ),
-            );
-          }
-          if (job.state === 'failed') return send(res, 200, page('Check failed', `<h1>The check could not finish</h1><p class="err">${esc(job.error ?? '')}</p><p><a href="/">Try another address</a></p>`));
-          return send(
-            res,
-            200,
-            page('Checking…', `<h1>Checking ${esc(job.url)}</h1><p>${job.state === 'queued' ? 'Waiting for a free checker…' : 'Loading pages and running checks. This usually takes under a minute.'}</p>`, true),
-          );
-        }
+        if (!file) return send(res, 200, statusPage(job));
         if (job.state !== 'done') return send(res, 404, 'Not ready', { 'content-type': 'text/plain; charset=utf-8' });
         const body = await fs.promises.readFile(path.join(cfg.dataDir, job.id, file)).catch(() => null);
         if (!body) return send(res, 404, 'Not found', { 'content-type': 'text/plain; charset=utf-8' });
@@ -255,10 +351,10 @@ export function createWebServer(cfg: ServerConfig): WebServer {
         });
         return void res.end(body);
       }
-      send(res, 404, page('Not found', '<h1>Page not found</h1><p><a href="/">Start a website check</a></p>'));
+      send(res, 404, notFound('Page not found', '<a href="/">Start a website check</a>'));
     } catch (err) {
       console.error(err);
-      if (!res.headersSent) send(res, 500, page('Error', '<h1>Something went wrong</h1>'));
+      if (!res.headersSent) send(res, 500, page('Error', '<section class="status"><h1>Something went wrong</h1><p class="again"><a href="/">Start a new check</a></p></section>'));
       else res.end();
     }
   });
