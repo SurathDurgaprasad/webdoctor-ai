@@ -13,3 +13,6 @@ test-results/
 playwright-report/
 .wrangler/
 data/
+# made by npm run site:sample
+site/report.html
+site/sample-report.json

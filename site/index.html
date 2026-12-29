@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WebDoctor AI demo</title>
+<title>WebDoctor AI: free, open-source website check-up</title>
+<meta name="description" content="Free, open-source website check-up: broken links, images, speed, SEO, security and accessibility, explained in plain language, with an optional fix plan written by Claude using your own API key.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400..800&family=Kalam:wght@400;700&display=swap" rel="stylesheet">
@@ -118,18 +119,85 @@ thead th{font-size:14px;color:var(--ink2);font-weight:700;border-bottom:2px soli
 .steps li::before{content:"Step " counter(s);display:block;font:700 22px/1 var(--hand);color:var(--rx);margin-bottom:10px}
 .steps p{color:var(--ink2);margin-top:6px}
 
-/* pricing */
-.fees{max-width:900px}
-.fees td.price{font-size:26px;font-weight:800;white-space:nowrap}
-.fees td.price small{display:inline;font-size:15px;font-weight:500;color:var(--ink2)}
-.fees tr.pick td{background:var(--rx-soft)}
-.fees tr.pick td.price{color:var(--rx)}
-.pickmark{display:block;font:700 16px/1.2 var(--hand);color:var(--rx)}
+/* nav key button */
+.keybtn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;font:inherit;font-weight:600;color:var(--ink);background:none;border:1.5px solid var(--line);border-radius:999px;cursor:pointer}
+.keybtn:hover{background:var(--rx-soft)}
+.chip{font-size:13px;font-weight:700;color:var(--ink2);padding:1px 8px;border-radius:999px;border:1.5px dashed currentColor}
+.chip.on{color:var(--rx);border-style:solid}
+
+/* live check + fix plan */
+.clinic{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(24px,4vw,56px);align-items:start}
+.form label{display:block;font-weight:700;margin-bottom:4px}
+.help{font-size:15px;color:var(--ink2);margin-bottom:10px;max-width:52ch}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+.row input{flex:1 1 240px;min-height:54px;padding:0 16px;font:inherit;font-size:18px;color:var(--ink);background:var(--sheet);border:2px solid var(--line);border-radius:12px}
+.row input:focus-visible,.field input:focus-visible,.field select:focus-visible{outline:none;border-color:var(--rx);box-shadow:0 0 0 4px var(--rx-soft)}
+input[aria-invalid=true]{border-color:var(--now)!important}
+.err{color:var(--now);font-weight:700;max-width:56ch}
+.form .err{margin-top:10px}
+.server-state{font-size:15.5px;color:var(--ink2);max-width:52ch;margin-bottom:18px}
+.linkish{font:inherit;color:var(--rx);background:none;border:0;padding:0;text-decoration:underline;cursor:pointer}
+.check-status{margin-top:18px;max-width:52ch}
+.check-status:empty{display:none}
+.check-status.busy p::before{content:"";display:inline-block;width:10px;height:10px;margin-right:8px;border-radius:50%;background:var(--rx);vertical-align:1px}
+.score-line{font-size:17px;color:var(--ink2)}
+.score-line b{display:block;font-size:clamp(48px,7vw,72px);font-weight:800;line-height:1;letter-spacing:-.03em;color:var(--ink)}
+.links{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 6px}
+
+.plan .sheet-body{padding:20px 22px 24px}
+.plan{rotate:-.4deg}
+.plan-for{font-size:22px;font-weight:800;line-height:1.2;word-break:break-word}
+.plan-mode{font:700 17px/1.25 var(--hand);color:var(--rx);margin-top:12px}
+.plan-sum{margin-top:8px;color:var(--ink2);max-width:62ch}
+.plan-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-top:16px}
+.plan-actions .fine{margin:0}
+.rx-steps{list-style:none;margin:18px 0 0;padding:0;counter-reset:rx}
+.rx-steps li{counter-increment:rx;position:relative;padding:14px 0 14px 46px;border-top:1px solid var(--line)}
+.rx-steps li::before{content:counter(rx);position:absolute;left:0;top:12px;width:32px;height:32px;display:grid;place-items:center;border:2px solid var(--rx);border-radius:50%;font:700 18px/1 var(--hand);color:var(--rx)}
+.rx-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:6px 12px;margin-bottom:4px}
+.rx-head h4{margin:0;font-size:17.5px;line-height:1.3}
+.rx-steps p{font-size:15.5px;line-height:1.5;margin-top:4px;max-width:70ch}
+.rx-steps .where{font-size:14px;color:var(--ink2)}
+.plan.busy .sheet-head path{stroke:var(--rx)}
+
+/* key dialog */
+dialog.keys{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:0;border:1px solid var(--line);border-radius:6px 6px 18px 18px;background:var(--sheet);color:var(--ink);box-shadow:0 40px 80px -30px rgba(20,26,46,.55)}
+dialog.keys::backdrop{background:rgba(12,15,33,.55)}
+.keys .sheet-head{border-radius:6px 6px 0 0}
+.keys form{padding:20px 22px 24px}
+.keys h2{font-size:26px}
+.field{margin-top:16px}
+.field label{display:block;font-weight:700;margin-bottom:4px}
+.field input[type=password],.field select{width:100%;min-height:50px;padding:0 14px;font:inherit;font-size:17px;color:var(--ink);background:var(--paper);border:2px solid var(--line);border-radius:10px}
+.check{display:flex;gap:10px;align-items:flex-start;margin-top:14px}
+.check input{width:22px;height:22px;margin:2px 0 0;accent-color:var(--rx);flex:none}
+.check label{font-weight:700}
+.check .help{margin:2px 0 0}
+.key-state{margin-top:14px;font-weight:700}
+.key-note{margin-top:14px;padding:12px 14px;border-left:4px solid var(--rx);background:var(--rx-soft);border-radius:0 10px 10px 0;font-size:15px}
+.key-note p+p{margin-top:6px}
+.dlg-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+
+/* free and open source */
+.free{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(24px,4vw,56px);align-items:start}
+.script{background:var(--sheet);border:1px solid var(--line);border-radius:6px 6px 18px 18px;padding:24px 26px 26px;box-shadow:0 30px 60px -30px rgba(20,26,46,.35),0 2px 0 var(--line);rotate:.5deg;position:relative}
+.script .rxbig{font:700 54px/1 var(--hand);color:var(--rx)}
+.script .ink{font:700 24px/1.3 var(--hand);color:var(--rx);margin-top:6px}
+.script ul{margin:16px 0 0;padding:0;list-style:none}
+.script li{padding:9px 0 9px 30px;border-top:1px solid var(--line);position:relative}
+.script li::before{content:"";position:absolute;left:4px;top:16px;width:12px;height:7px;border-left:2.5px solid var(--rx);border-bottom:2.5px solid var(--rx);rotate:-45deg}
+.script .sig{margin-top:16px;font-size:14px;color:var(--ink2)}
+.run h3{margin-top:28px}
+.run h3:first-child{margin-top:0}
+.run p{color:var(--ink2);margin-top:6px;max-width:60ch}
+pre.cmd{margin:12px 0 0;padding:14px 16px;background:var(--wash);border:1px solid var(--line);border-radius:10px;overflow-x:auto;font-size:14.5px;line-height:1.6}
+pre.cmd code{background:none;padding:0}
 .fine{font-size:14.5px;color:var(--ink2);margin-top:14px}
 .frame-bar .fine{margin:0}
+.foot a{color:var(--ink2)}
 footer.foot{padding:32px 0 56px;color:var(--ink2);font-size:14.5px;border-top:1px solid var(--line)}
 
-@media(max-width:940px){.hero{grid-template-columns:minmax(0,1fr)}.sheet{rotate:0deg}.report-frame{height:640px}}
+@media(max-width:940px){.hero,.clinic,.free{grid-template-columns:minmax(0,1fr)}.sheet,.plan,.script{rotate:0deg}.report-frame{height:640px}}
 @media(max-width:640px){
  .band{padding:64px 0}
  .stack thead{display:none}.stack tr{display:grid;padding:10px 0;border-bottom:1px solid var(--line)}
@@ -143,6 +211,8 @@ footer.foot{padding:32px 0 56px;color:var(--ink2);font-size:14.5px;border-top:1p
  .sheet.play .note{animation:ink .45s ease-out both;animation-delay:calc(.5s + var(--d,0) * .3s)}
  .sheet.play .verdict path{stroke-dasharray:560;stroke-dashoffset:560;animation:draw .9s 1.5s ease-out forwards}
  .tag,.btn{transition:background-color .15s,color .15s}
+ .plan.busy .sheet-head path{stroke-dasharray:24 220;animation:beat 1.6s linear infinite}
+ @keyframes beat{to{stroke-dashoffset:-244}}
  @keyframes scan{0%{opacity:1;top:0}90%{opacity:1;top:calc(100% - 3px)}100%{opacity:0;top:calc(100% - 3px)}}
  @keyframes ink{from{opacity:0;translate:0 4px}}
  @keyframes draw{to{stroke-dashoffset:0}}
@@ -155,7 +225,7 @@ footer.foot{padding:32px 0 56px;color:var(--ink2);font-size:14.5px;border-top:1p
 <div class="wrap">
 <header class="top">
   <a class="brand" href="#main"><span class="seal" aria-hidden="true">℞</span>WebDoctor AI</a>
-  <nav aria-label="Page sections"><a href="#report">Sample report</a><a href="#checks">What gets checked</a><a href="#how">How it works</a><a href="#pricing">Pricing</a></nav>
+  <nav aria-label="Page sections"><a href="#check">Check a site</a><a href="#report">Sample report</a><a href="#checks">What gets checked</a><a href="#free">Free and open source</a><button class="keybtn" type="button" data-open-key aria-haspopup="dialog">Your Claude key <span class="chip" data-key-status>Template mode</span></button></nav>
 </header>
 
 <main id="main">
@@ -164,11 +234,11 @@ footer.foot{padding:32px 0 56px;color:var(--ink2);font-size:14.5px;border-top:1p
     <h1 id="hero-title">Find the website problems that cost you customers</h1>
     <p class="lede">WebDoctor reads your pages like a doctor reads vital signs. You get a plain-language report: what is broken, what it costs your business and exactly how to fix it, with a PDF to hand to your developer.</p>
     <div class="actions">
-      <a class="btn" href="#report">See a sample report</a>
+      <a class="btn" href="#check">Check a website free</a>
       <button class="btn ghost" type="button" id="run-sample">Replay the sample check-up</button>
     </div>
     <p class="msg" id="sample-msg" aria-live="polite"></p>
-    <p class="demo-note">Demo page. Checks run on the WebDoctor server (<code>npm start</code>), not from this page. The sheet shows findings from the deliberately broken test site in <code>fixtures/broken-site/</code>.</p>
+    <p class="demo-note">Free and open source. The sheet shows findings from the deliberately broken test site in <code>fixtures/broken-site/</code>; live checks run on a WebDoctor server you can host for free.</p>
   </div>
 
   <figure class="sheet play" id="sheet" aria-labelledby="sheet-cap">
@@ -215,6 +285,40 @@ footer.foot{padding:32px 0 56px;color:var(--ink2);font-size:14.5px;border-top:1p
 </main>
 </div>
 
+<section class="band" id="check" aria-labelledby="check-title">
+  <div class="wrap clinic">
+    <div>
+      <div class="intro">
+        <h2 id="check-title">Check a website</h2>
+        <p>Get the report, then a fix plan: the most urgent fixes first, in words you can hand to whoever runs your site.</p>
+      </div>
+      <p class="server-state" id="server-state" role="status">Looking for a WebDoctor server…</p>
+      <form class="form" id="check-form" novalidate hidden>
+        <label for="check-url">Your website address</label>
+        <p class="help" id="check-help">Start with https://, for example https://www.yourbusiness.in. Only check sites you own or manage.</p>
+        <div class="row"><input id="check-url" type="url" name="url" autocomplete="url" inputmode="url" spellcheck="false" aria-describedby="check-help check-err"><button class="btn" type="submit" id="check-btn">Check my website</button></div>
+        <p class="err" id="check-err" role="alert" hidden></p>
+      </form>
+      <div class="check-status" id="check-status" aria-live="polite"></div>
+    </div>
+
+    <figure class="sheet plan" id="plan-sheet" aria-labelledby="plan-cap">
+      <div class="sheet-head">
+        <b id="plan-cap">Fix plan</b>
+        <svg viewBox="0 0 220 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0 20 H38 L44 20 L49 7 L55 31 L60 20 H110 L116 20 L121 7 L127 31 L132 20 H182 L188 20 L193 7 L199 31 L204 20 H220"/></svg>
+        <span class="chip" data-key-status>Template mode</span>
+      </div>
+      <div class="sheet-body">
+        <p class="help">Plan for</p>
+        <p class="plan-for" id="plan-for">Loading the sample report…</p>
+        <div class="plan-actions" id="plan-actions"></div>
+        <p class="msg" id="plan-msg" aria-live="polite"></p>
+        <div id="plan-out"></div>
+      </div>
+    </figure>
+  </div>
+</section>
+
 <section class="band alt-bg" id="report" aria-labelledby="report-title">
   <div class="wrap">
     <div class="intro">
@@ -243,57 +347,80 @@ footer.foot{padding:32px 0 56px;color:var(--ink2);font-size:14.5px;border-top:1p
   </div>
 </section>
 
-<section class="band" id="pricing" aria-labelledby="pricing-title">
+<section class="band" id="free" aria-labelledby="free-title">
   <div class="wrap">
-    <div class="intro"><h2 id="pricing-title">Pricing</h2></div>
-    <div class="tbl fees"><table class="stack"><thead><tr><th scope="col">Plan</th><th scope="col">Price</th><th scope="col">What you get</th></tr></thead><tbody id="plans"></tbody></table></div>
-    <p class="fine">Proposed launch prices in rupees, before GST. Not yet on sale. Monitoring, agency and white-label plans need accounts, scheduling and email alerts, which are not built yet.</p>
+    <div class="intro">
+      <h2 id="free-title">Free and open source</h2>
+      <p>No sign-up, no card, nothing to buy. Use the hosted demo, or run your own copy on your laptop or a free server.</p>
+    </div>
+    <div class="free">
+      <div class="script">
+        <p class="rxbig" aria-hidden="true">℞</p>
+        <p class="ink">One check-up, as often as your site needs it.</p>
+        <ul>
+          <li>Six areas checked: links, images, speed, search, security and accessibility</li>
+          <li>A plain-language report as a web page, a PDF and JSON</li>
+          <li>A fix plan, most urgent first, free in template mode</li>
+          <li>An AI-written plan from Claude when you add your own API key</li>
+          <li>A command-line tool and a Docker image for your own server</li>
+        </ul>
+        <p class="sig">MIT licence. Read the code, change it, host it.</p>
+      </div>
+      <div class="run">
+        <h3>Run it yourself in 2 minutes</h3>
+        <p>You need Node.js 20 or newer and git.</p>
+        <pre class="cmd"><code>git clone https://github.com/SurathDurgaprasad/webdoctor-ai.git
+cd webdoctor-ai
+npm ci
+npm run serve
+# then open http://localhost:7860/app/</code></pre>
+        <h3>Bring your own Claude key</h3>
+        <p>The fix plan works without a key. With your own Claude API key, Claude rewrites it for your site. The key stays in your browser and goes only to the Claude API, with your own requests. Usage is billed to your Anthropic account.</p>
+        <div class="actions" style="margin-top:16px">
+          <a class="btn" href="https://github.com/SurathDurgaprasad/webdoctor-ai" rel="noopener">Star on GitHub</a>
+          <button class="btn ghost" type="button" data-open-key aria-haspopup="dialog">Add your Claude key</button>
+        </div>
+      </div>
+    </div>
   </div>
 </section>
 
-<div class="wrap"><footer class="foot">WebDoctor AI demo, built December 2026. Only sites you own or manage should be checked; public pages are read, forms are never submitted.</footer></div>
+<div class="wrap"><footer class="foot">WebDoctor AI is free and open source under the MIT licence. <a href="https://github.com/SurathDurgaprasad/webdoctor-ai" rel="noopener">Source code on GitHub</a>. Only check sites you own or manage; public pages are read, robots.txt is followed and forms are never submitted.</footer></div>
 
-<script>
-{
-const $=id=>document.getElementById(id);
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
-const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
-const label={high:'Fix now',medium:'Fix soon',low:'Polish'};
+<dialog class="keys" id="key-dialog" aria-labelledby="key-title">
+  <div class="sheet-head"><b>Settings</b><svg viewBox="0 0 220 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0 20 H38 L44 20 L49 7 L55 31 L60 20 H110 L116 20 L121 7 L127 31 L132 20 H182 L188 20 L193 7 L199 31 L204 20 H220"/></svg><span class="chip" data-key-status>Template mode</span></div>
+  <form id="key-form" novalidate>
+    <h2 id="key-title">Your Claude API key</h2>
+    <p class="key-state" id="key-state" role="status"></p>
+    <div class="field">
+      <label for="key-input">Claude API key</label>
+      <p class="help" id="key-help">Starts with sk-ant-. To keep a key you already saved, leave this empty.</p>
+      <input id="key-input" type="password" name="claude-key" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="key-help key-err">
+      <p class="err" id="key-err" role="alert" hidden></p>
+    </div>
+    <div class="check">
+      <input id="key-remember" type="checkbox">
+      <div><label for="key-remember">Remember on this device</label><p class="help" id="remember-help">Off: the key is forgotten when you close this tab. On: it stays in this browser until you remove it.</p></div>
+    </div>
+    <div class="field">
+      <label for="key-model">Model</label>
+      <select id="key-model" aria-describedby="model-help"></select>
+      <p class="help" id="model-help">Used for your fix plans. Saved right away.</p>
+    </div>
+    <div class="key-note">
+      <p>Your key stays in this browser. It is sent only with your own AI requests and is never stored on our server.</p>
+      <p>Get a key at <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">https://platform.claude.com/settings/keys</a>. Usage is billed to your own Anthropic account.</p>
+    </div>
+    <p class="msg" id="key-saved" aria-live="polite"></p>
+    <div class="dlg-actions">
+      <button class="btn" type="submit">Save key</button>
+      <button class="btn ghost" type="button" id="key-remove">Remove key</button>
+      <button class="btn ghost" type="button" id="key-close">Close</button>
+    </div>
+  </form>
+</dialog>
 
-/* sample findings from fixtures/broken-site: [severity, title, where] */
-const rows=[['high','Broken links (page not found or server error)','home'],['high','Pages not set up for phones (no viewport tag)','4 pages'],['high','Pages without a title','about'],['high','Pages hidden from search engines (noindex)','about'],['medium','Images without a text description (alt text)','home'],['medium','Images that are too large','home'],['low','Missing social sharing (Open Graph) tags','4 pages']];
-const row=(r,wait)=>`<li><span class="vn">${esc(r[1])}</span><span class="vd">${wait?'Reading the pages…':'Found on '+esc(r[2])}</span><span class="tag ${wait?'wait':r[0]}">${wait?'Checking':label[r[0]]}</span></li>`;
-const vl=$('vitals');
-vl.innerHTML=rows.map(r=>row(r)).join('');
-
-/* replay the check-up: rows go from checking to their result, the ink notes and circle redraw */
-const sheet=$('sheet'),msg=$('sample-msg');
-let timers=[];
-$('run-sample').addEventListener('click',()=>{
- timers.forEach(clearTimeout);timers=[];
- sheet.classList.remove('play');void sheet.offsetWidth;sheet.classList.add('play');
- vl.innerHTML=rows.map(r=>row(r,1)).join('');
- msg.textContent='Running the sample check-up on the test plumbing site…';
- const gap=reduce?0:360;
- rows.forEach((r,i)=>timers.push(setTimeout(()=>{vl.children[i].outerHTML=row(r)},600+gap*i)));
- timers.push(setTimeout(()=>{msg.innerHTML='Check-up done: 4 of these problems need fixing now. <a href="#report">Read the full sample report</a>'},reduce?50:700+gap*rows.length));
- if(innerWidth<940)sheet.scrollIntoView({behavior:reduce?'auto':'smooth',block:'start'});
-});
-
-/* areas, steps, plans */
-const checks=[
- ['Links','Every link is followed: pages not found, server errors, links that never finish loading and servers that cannot be reached.','link-*'],
- ['Images','Missing alt text, files over 300 KB, missing width and height, and images that fail to load.','image-*'],
- ['Speed','Server response time, page weight, number of requests, render-blocking scripts, compression and caching headers.','speed-*'],
- ['Search (SEO)','Titles, descriptions, headings, canonical links, language, phone viewport, noindex, sitemap and social sharing tags.','seo-*'],
- ['Security','HTTPS, HSTS, Content-Security-Policy, clickjacking protection, mixed content and cookie flags.','security-*'],
- ['Accessibility','axe-core WCAG 2.0/2.1 A and AA rules plus heading order, colour contrast and vague link text.','a11y-*']];
-$('checklist').innerHTML=checks.map(c=>`<tr><td data-l="Area">${esc(c[0])}</td><td data-l="What it looks at">${esc(c[1])}</td><td data-l="Rule ids" class="rules"><code>${esc(c[2])}</code></td></tr>`).join('');
-const steps=[['Enter your address','Paste your home page. Only sites you own or manage.'],['We read your public pages','Up to 10 pages on the same site, following its robots.txt. Forms are never submitted.'],['Get your report','Each problem in plain words, what it costs you, how to fix it, plus a PDF.']];
-$('steps').innerHTML=steps.map(s=>`<li><h3>${esc(s[0])}</h3><p>${esc(s[1])}</p></li>`).join('');
-const plans=[['Single-page preview','Free','Quick check of your home page'],['Full website audit','₹499','All six areas on up to 10 pages, HTML report and PDF',1],['Monthly monitoring','₹999<small> /month</small>','Full audit every week, with an email when something breaks'],['Agency','₹4,999<small> /month</small>','Up to 20 client sites, monitored weekly'],['White-label','₹9,999<small> /month</small>','Reports under your agency brand and your domain']];
-$('plans').innerHTML=plans.map(p=>`<tr${p[3]?' class="pick"':''}><td data-l="Plan"><strong>${esc(p[0])}</strong>${p[3]?'<span class="pickmark">A good first step</span>':''}</td><td data-l="Price" class="price">${p[1]}</td><td data-l="What you get">${esc(p[2])}</td></tr>`).join('');
-}
-</script>
+<script src="config.js"></script>
+<script type="module" src="app.js"></script>
 </body>
 </html>
