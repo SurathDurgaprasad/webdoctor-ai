@@ -5,7 +5,6 @@ report
 data
 .git
 .github
-hf-space
 tests/*.test.ts
 tests/site
 site/report.html

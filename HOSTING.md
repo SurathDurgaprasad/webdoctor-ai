@@ -2,7 +2,7 @@
 
 WebDoctor has two parts:
 
-- **The server** (`src/server.ts`): the audit runner. It has a plain form at `/`, a JSON API at `/api/*`, the reports at `/jobs/<id>/report.{html,pdf,json}`, and the front end at `/app/`. It runs on a free **Hugging Face Space** (Docker SDK, CPU basic).
+- **The server** (`src/server.ts`): the audit runner. It has a plain form at `/`, a JSON API at `/api/*`, the reports at `/jobs/<id>/report.{html,pdf,json}`, and the front end at `/app/`. It runs on a free **Render** web service (Docker, free plan), set up by `render.yaml`.
 - **The front end** (`site/`): a static page. It runs on **GitHub Pages**, and points at the server through `site/config.js`.
 
 Neither part needs an API key. The optional AI fix plan runs in each visitor's browser with the visitor's own Claude key, sent straight to the Claude API; the server never receives one. Nothing here costs money. Nothing has been deployed yet: the account steps below are for the repository owner.
@@ -24,7 +24,7 @@ Without `WEBDOCTOR_ALLOW_PRIVATE=1` the server refuses `localhost`, private and 
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `PORT` | 7860 | Port to listen on (7860 is what Hugging Face Spaces expects). |
+| `PORT` | 7860 | Port to listen on. Render sets it for you (usually 10000); 7860 is the local default. |
 | `WEBDOCTOR_DATA` | `data/jobs` | Folder for each job's reports. In the Docker images: `/tmp/webdoctor-jobs`. |
 | `WEBDOCTOR_MAX_PAGES` | 10 | Pages crawled per audit. |
 | `WEBDOCTOR_CONCURRENCY` | 2 | Audits run at the same time; the rest wait in a queue. |
@@ -69,16 +69,27 @@ docker build -f Dockerfile.browser -t webdoctor-browser .
 
 Both images compile TypeScript in a build stage, make the sample report for `/app/` from the broken test fixture, run as the `node` user (uid 1000), listen on `${PORT:-7860}` and contain no secrets.
 
-## Hugging Face Space (the server)
+## Render (the server)
 
-The free CPU basic hardware has enough memory for either image. A free Space sleeps after a while without visitors and wakes on the next visit, which can take a minute; the front end waits and says so. Reports live in `/tmp` and in memory, so they disappear when the Space restarts or sleeps.
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/SurathDurgaprasad/webdoctor-ai)
 
-1. On huggingface.co, create a new Space: SDK **Docker**, hardware **CPU basic (free)**. Note its name, for example `your-name/webdoctor-ai`.
-2. Create a Hugging Face access token with write access.
-3. In this GitHub repository, add the secret `HF_TOKEN` (the token) and the variable `HF_SPACE` (`your-name/webdoctor-ai`).
-4. Run the **deploy-hf-space** workflow from the Actions tab. Pick `quick` (Node only) or `browser` (Chromium PDFs). It copies `hf-space/README.md` over `README.md` in the pushed copy, so the Space gets its settings card (`sdk: docker`, `app_port: 7860`).
+`render.yaml` is a Render Blueprint: one free web service, `runtime: docker`, built from `Dockerfile` (the Node-only image, which fits the free plan's 512 MB RAM), health check `/healthz`, redeployed on every push to `main`. It sets `USE_SERVER_KEY=0` (the server never holds a Claude key) and `WEBDOCTOR_CONCURRENCY=1` (one audit at a time on 0.1 CPU). It holds no secrets.
 
-If the secret or the variable is missing, the workflow stops with a notice and pushes nothing.
+1. Sign up at render.com with your GitHub account. No card is needed.
+2. Press the **Deploy to Render** button above, or in the Render dashboard choose **New > Blueprint**.
+3. Pick this repository (`SurathDurgaprasad/webdoctor-ai`) and press **Apply**.
+4. When the first deploy is done, open `https://webdoctor-ai.onrender.com/healthz` (Render shows the exact URL; it can differ if the name is taken). It should answer `ok`.
+
+What the free plan means, in plain words:
+
+- **750 free hours a month** per workspace, shared by all your free services. A sleeping service uses none.
+- **It sleeps after 15 minutes without visitors** and takes about a minute to wake on the next visit. The front end waits and says so.
+- **No lasting disk.** Reports live in `/tmp` and in memory, so they disappear when the service restarts, redeploys or sleeps.
+- **If the hours run out**, Render suspends free services until next month instead of charging, as long as no payment method is on the account.
+
+**Don't add a payment method if you want it to stay free.**
+
+`Dockerfile.browser` (Chromium-printed PDFs) needs about 1 GB RAM, more than the free plan has, so the Blueprint uses `Dockerfile`. On the free plan the PDF report comes from the pdfkit fallback instead of Chromium; the HTML and JSON reports are the same.
 
 ## GitHub Pages (the front end)
 
@@ -86,7 +97,7 @@ If the secret or the variable is missing, the workflow stops with a notice and p
 
 1. Make the repository public.
 2. In Settings > Pages, set the source to **GitHub Actions**.
-3. Optional: add the repository variable `WEBDOCTOR_API_BASE` with the Space's URL, for example `https://your-name-webdoctor-ai.hf.space`. The workflow writes it into `site/config.js`, and the page runs live checks against the Space. Without it, the page runs in demo mode: the sample check-up, the sample report and its fix plan.
+3. Optional: in Settings > Secrets and variables > Actions > Variables, add the repository variable `WEBDOCTOR_API_BASE` with the Render service's URL, for example `https://webdoctor-ai.onrender.com` (no trailing slash). Then re-run the **pages** workflow from the Actions tab. The workflow writes it into `site/config.js`, and the page runs live checks against the Render service. Without it, the page runs in demo mode: the sample check-up, the sample report and its fix plan.
 
 The page uses relative paths, so it works under `https://surathdurgaprasad.github.io/webdoctor-ai/`. It loads its fonts from Google Fonts and, only when a visitor asks for an AI plan, the Claude SDK from esm.sh.
 
