@@ -23,6 +23,9 @@ export function checkSeo(ctx: AuditContext): void {
 
     if (!doc.documentElement.getAttribute('lang')?.trim()) ctx.findings.add('seo-lang-missing', { url });
 
+    // Ported from the cloud build's mobile check: phones need a viewport tag.
+    if (!doc.querySelector('meta[name="viewport" i][content]')) ctx.findings.add('seo-viewport-missing', { url });
+
     const robotsMeta = Array.from(doc.querySelectorAll('meta[name="robots" i], meta[name="googlebot" i]'))
       .map((m) => m.getAttribute('content') ?? '')
       .join(',');

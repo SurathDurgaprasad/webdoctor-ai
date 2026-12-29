@@ -209,6 +209,14 @@ export const RULES: Record<string, Rule> = Object.fromEntries([
     fix: 'Most website builders and SEO plugins can generate a sitemap automatically. Switch it on and submit it in Google Search Console.',
   }),
   r({
+    id: 'seo-viewport-missing',
+    category: 'seo',
+    severity: 'high',
+    title: 'Pages not set up for phones (no viewport tag)',
+    why: 'Most visitors arrive on a phone. Without a viewport tag, phones show the desktop layout shrunk to fit, so text is tiny and buttons are hard to tap. Google ranks pages that work badly on phones lower.',
+    fix: 'Ask your developer to add <meta name="viewport" content="width=device-width, initial-scale=1"> to the <head> of every page, and check the layout on a phone afterwards. Most modern themes include it already.',
+  }),
+  r({
     id: 'seo-og-missing',
     category: 'seo',
     severity: 'low',

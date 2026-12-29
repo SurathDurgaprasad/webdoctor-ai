@@ -114,6 +114,8 @@ describe('broken fixture: SEO', () => {
   it('detects a noindex robots meta tag', () => expect(affectedPaths('seo-noindex')).toContain('/about.html'));
   it('detects a missing sitemap.xml', () => expect(affectedPaths('seo-sitemap-missing')).toContain('/sitemap.xml'));
   it('detects missing Open Graph tags', () => expect(affectedPaths('seo-og-missing')).toContain('/'));
+  it('detects pages without a viewport tag for phones', () =>
+    expect(affectedPaths('seo-viewport-missing')).toEqual(expect.arrayContaining(['/', '/about.html'])));
 });
 
 describe('broken fixture: security', () => {
