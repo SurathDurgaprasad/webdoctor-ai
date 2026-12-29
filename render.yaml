@@ -1,6 +1,7 @@
-# Render Blueprint. Stage 1: free quick-check service (sleeps when idle).
-# Stage 2: when selling the full check, switch dockerfilePath to
-# ./Dockerfile.browser and plan to 1c-2g (2 GB RAM), then sync the Blueprint.
+# Render Blueprint (see HOSTING.md). Stage 1: free quick-check service that
+# sleeps when idle; PDFs use the pdfkit fallback.
+# Stage 2: switch dockerfilePath to ./Dockerfile.browser and plan to a 1 GB+
+# plan for Chromium-printed PDFs, then sync the Blueprint.
 services:
   - type: web
     name: webdoctor

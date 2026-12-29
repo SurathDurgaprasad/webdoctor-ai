@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WebDoctor AI demo</title>
-<meta name="claude:search" content="A private demo landing page for WebDoctor AI, a website quality auditor for small businesses. It shows a sample health report for a fictional bakery site, the list of checks, how an audit works, and proposed monthly prices. Swiss-timetable style with large red numerals on white.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
 <style>
@@ -72,19 +71,19 @@ footer{padding:28px 0 48px;color:var(--grey);font-size:14px}
     <h1>Find the website problems that cost you customers</h1>
     <p class="lede">Enter your web address and get a plain-language report: what is broken, what it costs your business, and exactly how to fix it, with a PDF to hand to your developer.</p>
     <a class="cta" href="#report">See a sample report</a>
-    <p class="demo-note">Private demo. Checks run from the WebDoctor server, not from this page.</p>
+    <p class="demo-note">Demo page. Checks run on the WebDoctor server (<code>npm start</code>), not from this page.</p>
   </div>
-  <div class="board" aria-label="Sample result for a test bakery website">
-    <div class="board-head"><span>sunrise-bakery (test site)</span><span>3 pages checked</span></div>
-    <div class="score"><b>41</b><p><strong>Needs attention</strong>9 problems can stop customers from finding, reading or contacting the bakery.</p></div>
+  <div class="board" aria-label="Sample findings for a test website">
+    <div class="board-head"><span>broken-site (test fixture)</span><span>4 pages checked</span></div>
+    <div class="score" style="grid-template-columns:1fr"><p><strong>Needs urgent attention</strong>Broken links, a missing title, no security headers and images without descriptions, each explained in plain words.</p></div>
     <ul class="rows" id="rows"></ul>
-    <p class="sample">From a real run against a deliberately broken test site built for this demo.</p>
+    <p class="sample">Sample findings from the deliberately broken test site in <code>fixtures/broken-site/</code>.</p>
   </div>
 </div>
 
 <section id="checks">
   <div class="lead-col">
-    <div><h2>What gets checked</h2><p>The quick check needs no browser and finishes in seconds. The full check opens every page in a real browser on desktop and phone sizes.</p></div>
+    <div><h2>What gets checked</h2><p>Six areas, each scored from 0 to 100. Every problem comes with why it matters to your business and how to fix it.</p></div>
     <div class="checks" id="checklist"></div>
   </div>
 </section>
@@ -95,8 +94,8 @@ footer{padding:28px 0 48px;color:var(--grey);font-size:14px}
 </section>
 
 <section id="report">
-  <div class="frame-bar"><h2 style="margin:0">Sample report</h2><a href="report.html" target="_blank" rel="noopener">Open full screen</a></div>
-  <iframe class="report-frame" src="report.html" title="Sample WebDoctor AI report for a test bakery site" loading="lazy"></iframe>
+  <div class="frame-bar"><h2 style="margin:0">Sample report</h2><a href="report.html" target="_blank" rel="noopener">Open full screen</a><span class="fine" style="margin:0">Make it with <code>npm run site:sample</code></span></div>
+  <iframe class="report-frame" src="report.html" title="Sample WebDoctor AI report for the broken test site" loading="lazy"></iframe>
 </section>
 
 <section id="pricing">
@@ -105,7 +104,7 @@ footer{padding:28px 0 48px;color:var(--grey);font-size:14px}
     <thead><tr><th>Plan</th><th>Price</th><th>What you get</th></tr></thead>
     <tbody id="plans"></tbody>
   </table>
-  <p class="fine">Proposed launch prices in rupees, before GST. Not yet on sale.</p>
+  <p class="fine">Proposed launch prices in rupees, before GST. Not yet on sale. Monitoring, agency and white-label plans need accounts, scheduling and email alerts, which are not built yet.</p>
 </section>
 
 <footer>WebDoctor AI demo, built December 2026. Only sites you own or manage should be checked; public pages are read, forms are never submitted.</footer>
@@ -113,23 +112,21 @@ footer{padding:28px 0 48px;color:var(--grey);font-size:14px}
 <script>
 {
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
-const rows=[['high','Broken link on your own site','2 pages'],['high','A script your page needs fails to load','home'],['high','Image fails to load','home'],['high','Page is not set up for phones','menu'],['medium','Very large image slows the page','home'],['medium','Placeholder text is live','menu'],['low','Spelling mistakes','2 pages']];
+const rows=[['high','Broken links (page not found or server error)','home'],['high','Pages not set up for phones (no viewport tag)','4 pages'],['high','Pages without a title','about'],['high','Pages hidden from search engines (noindex)','about'],['medium','Images without a text description (alt text)','home'],['medium','Images that are too large','home'],['low','Missing social sharing (Open Graph) tags','4 pages']];
 const label={high:'Fix now',medium:'Fix soon',low:'Polish'};
 document.getElementById('rows').innerHTML=rows.map(([s,t,p])=>`<li><span class="sev ${s}">${label[s]}</span><span>${esc(t)}</span><span class="pg">${esc(p)}</span></li>`).join('');
 const checks=[
- ['Broken links and files','Every link, image, stylesheet and script on each page is fetched.','Quick and full'],
- ['Phone readiness','Missing viewport, fixed-width layouts, sideways scrolling and tiny tap targets.','Sideways scrolling: full check'],
- ['Overlapping buttons','Finds buttons and links hidden under banners or other elements, with a marked screenshot.','Full check'],
- ['Speed','Image weight, render-blocking scripts, server time, compression and a Lighthouse score.','Lighthouse: full check'],
- ['Accessibility','axe-core rules: alt text, labels, button names, language, contrast.','Contrast: full check'],
- ['Spelling and placeholder text','Typos with suggestions; Indian-English words and brand names are not flagged.','Quick and full'],
- ['Search and trust','Titles, descriptions, headings, HTTPS and insecure forms.','Quick and full'],
- ['JavaScript errors','Console errors and failed requests that break menus, forms or tracking.','Full check'],
+ ['Links','Every link is followed: pages not found, server errors, links that never finish loading and servers that cannot be reached.','Rules: link-*'],
+ ['Images','Missing alt text, files over 300 KB, missing width and height, and images that fail to load.','Rules: image-*'],
+ ['Speed','Server response time, page weight, number of requests, render-blocking scripts, compression and caching headers.','Rules: speed-*'],
+ ['Search (SEO)','Titles, descriptions, headings, canonical links, language, phone viewport, noindex, sitemap and social sharing tags.','Rules: seo-*'],
+ ['Security','HTTPS, HSTS, Content-Security-Policy, clickjacking protection, mixed content and cookie flags.','Rules: security-*'],
+ ['Accessibility','axe-core WCAG 2.0/2.1 A and AA rules plus heading order, colour contrast and vague link text.','Rules: a11y-*'],
 ];
 document.getElementById('checklist').innerHTML=checks.map(([h,p,e])=>`<div class="check"><h3>${esc(h)}</h3><p>${esc(p)}</p><span class="eng">${esc(e)}</span></div>`).join('');
-const steps=[['Enter your address','Paste your home page. Only sites you own or manage.'],['We read your public pages','Up to 10 pages on the same site, following its robots.txt.'],['Get your report','Each problem in plain words, what it costs you, how to fix it, plus a PDF.']];
+const steps=[['Enter your address','Paste your home page. Only sites you own or manage.'],['We read your public pages','Up to 10 pages on the same site, following its robots.txt. Forms are never submitted.'],['Get your report','Each problem in plain words, what it costs you, how to fix it, plus a PDF.']];
 document.getElementById('steps').innerHTML=steps.map(([h,p],i)=>`<li><b>${i+1}</b><div><h3>${esc(h)}</h3><p>${esc(p)}</p></div></li>`).join('');
-const plans=[['Single-page preview','Free','Quick check of your home page'],['Full website audit','₹499','Full browser check of up to 10 pages, report and PDF',1],['Monthly monitoring','₹999<small> /month</small>','Full audit every week, with an email when something breaks'],['Agency','₹4,999<small> /month</small>','Up to 20 client sites, monitored weekly'],['White-label','₹9,999<small> /month</small>','Reports under your agency brand and your domain']];
+const plans=[['Single-page preview','Free','Quick check of your home page'],['Full website audit','₹499','All six areas on up to 10 pages, HTML report and PDF',1],['Monthly monitoring','₹999<small> /month</small>','Full audit every week, with an email when something breaks'],['Agency','₹4,999<small> /month</small>','Up to 20 client sites, monitored weekly'],['White-label','₹9,999<small> /month</small>','Reports under your agency brand and your domain']];
 document.getElementById('plans').innerHTML=plans.map(([n,p,w,pick])=>`<tr${pick?' class="pick"':''}><td><strong>${esc(n)}</strong></td><td class="price">${p}</td><td>${esc(w)}</td></tr>`).join('');
 }
 </script>

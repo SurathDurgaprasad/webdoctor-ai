@@ -1,11 +1,21 @@
-# Quick-check image: Node only, no browser. Fits small/free plans (512 MB).
-FROM node:22-slim
-ENV NODE_ENV=production PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+# Quick-check image: Node only, no browser. PDFs come from the pdfkit fallback.
+# Fits small or free plans (512 MB). Build: docker build -t webdoctor .
+FROM node:22-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+RUN npm ci
+COPY tsconfig.json ./
 COPY src ./src
+RUN npm run build && npm prune --omit=dev
+
+FROM node:22-slim
+ENV NODE_ENV=production
+WORKDIR /app
+COPY --from=build /app/package.json ./package.json
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+COPY schema ./schema
 USER node
-ENV PORT=8080 WEBDOCTOR_ENGINE=static WEBDOCTOR_DATA=/tmp/webdoctor-jobs
+ENV PORT=8080 WEBDOCTOR_DATA=/tmp/webdoctor-jobs
 EXPOSE 8080
-CMD ["node", "src/server.ts"]
+CMD ["node", "dist/server.js"]

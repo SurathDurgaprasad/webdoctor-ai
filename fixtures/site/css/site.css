@@ -1,8 +1,0 @@
-body { font-family: system-ui, sans-serif; margin: 0; }
-.top { display: flex; justify-content: space-between; padding: 12px 20px; background: #7a3e12; }
-.top a { color: #fff; margin-left: 12px; }
-main { padding: 20px; }
-img { max-width: 100%; height: auto; display: block; margin: 12px 0; }
-/* Defect: the fixed promo banner sits on top of the order button at the bottom of the first screen */
-.promo-banner { position: fixed; left: 0; right: 0; bottom: 0; padding: 22px; background: #ffcf33; font-weight: 700; text-align: center; z-index: 10; }
-.order-btn { position: fixed; bottom: 18px; right: 30px; padding: 12px 18px; background: #c0392b; color: #fff; border-radius: 8px; z-index: 5; }

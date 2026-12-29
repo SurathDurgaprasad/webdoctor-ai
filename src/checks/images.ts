@@ -1,49 +1,40 @@
-import { selectorFor, snippet, type StaticCheck } from './context.ts';
-import type { Finding } from '../types.ts';
+import { normalizeUrl } from '../crawler.js';
+import type { AuditContext } from '../context.js';
+import { THRESHOLDS } from '../rules.js';
 
-const HEAVY_IMAGE_BYTES = 400 * 1024;
+function hasDimension(el: Element, name: 'width' | 'height'): boolean {
+  if (el.getAttribute(name)?.trim()) return true;
+  const style = (el as HTMLElement).style;
+  return Boolean(style && style.getPropertyValue(name));
+}
 
-export const imageCheck: StaticCheck = async (page, doc, ctx) => {
-  const findings: Finding[] = [];
-  const imgs = Array.from(doc.querySelectorAll('img')) as HTMLImageElement[];
-  await Promise.all(
-    imgs.map(async (img) => {
-      const src = img.getAttribute('src');
-      if (!src) {
-        findings.push({ rule: 'missing-image', category: 'images', severity: 'high', pageUrl: page.url, detail: 'Image has no src attribute', target: selectorFor(img), evidence: snippet(img) });
-        return;
+export function checkImages(ctx: AuditContext): void {
+  for (const page of ctx.pages) {
+    const doc = page.dom.window.document;
+    for (const img of Array.from(doc.querySelectorAll('img'))) {
+      const src = normalizeUrl(img.getAttribute('src') ?? '', page.result.url);
+      const target = src ?? page.url;
+      if (!img.hasAttribute('alt')) {
+        ctx.findings.add('image-missing-alt', { url: target, foundOn: [page.url] });
       }
-      if (src.startsWith('data:')) return;
-      const r = await ctx.resource(img.src);
-      if (r.status === 0 || r.status >= 400) {
-        findings.push({
-          rule: 'missing-image',
-          category: 'images',
-          severity: 'high',
-          pageUrl: page.url,
-          detail: `Image ${img.src} returns ${r.status || r.error}`,
-          target: img.src,
-          evidence: snippet(img),
-          reproduce: [`Open ${page.url}`, `Find ${selectorFor(img)}`, 'The image area shows a broken-image icon or blank space'],
-        });
-        return;
+      if (!hasDimension(img, 'width') || !hasDimension(img, 'height')) {
+        ctx.findings.add('image-missing-dimensions', { url: target, foundOn: [page.url] });
       }
-      const size = Number(r.headers['content-length'] ?? 0) || r.body?.length || 0;
-      if (size > HEAVY_IMAGE_BYTES) {
-        findings.push({
-          rule: 'heavy-image',
-          category: 'performance',
-          severity: size > 1024 * 1024 ? 'high' : 'medium',
-          pageUrl: page.url,
-          detail: `Image ${img.src} is ${(size / 1024).toFixed(0)} KB`,
-          target: img.src,
-          evidence: snippet(img),
-        });
-      }
-      if (!img.hasAttribute('width') || !img.hasAttribute('height')) {
-        findings.push({ rule: 'image-no-dimensions', category: 'layout', severity: 'low', pageUrl: page.url, detail: 'Image has no width/height, so the page jumps while it loads', target: selectorFor(img), evidence: snippet(img) });
-      }
-    }),
-  );
-  return findings;
-};
+    }
+  }
+
+  for (const res of ctx.resources.values()) {
+    if (res.type !== 'image' || !res.result) continue;
+    const r = res.result;
+    if (r.error || r.status >= 400) {
+      const detail = r.error ? (r.errorMessage ?? r.error) : `HTTP ${r.status}`;
+      ctx.findings.add('image-broken', { url: res.url, detail, foundOn: res.foundOn });
+    } else if (r.transferBytes > THRESHOLDS.imageMaxBytes) {
+      ctx.findings.add('image-oversized', {
+        url: res.url,
+        detail: `${Math.round(r.transferBytes / 1024)} KB (aim for under ${Math.round(THRESHOLDS.imageMaxBytes / 1024)} KB)`,
+        foundOn: res.foundOn,
+      });
+    }
+  }
+}

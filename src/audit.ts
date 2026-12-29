@@ -1,69 +1,153 @@
-import { mkdirSync } from 'node:fs';
-import { JSDOM, VirtualConsole } from 'jsdom';
-import { crawl } from './crawl.ts';
-import { assertSafeTarget } from './safety.ts';
-import { AuditContext, type StaticCheck } from './checks/context.ts';
-import { linkCheck } from './checks/links.ts';
-import { imageCheck } from './checks/images.ts';
-import { mobileCheck } from './checks/mobile.ts';
-import { performanceCheck } from './checks/performance.ts';
-import { securityCheck } from './checks/security.ts';
-import { seoCheck } from './checks/seo.ts';
-import { contentCheck } from './checks/content.ts';
-import { staticA11y } from './checks/a11y.ts';
-import { scoreFindings, SEVERITY_ORDER } from './report/impact.ts';
-import type { AuditOptions, AuditResult, Finding, PageResult } from './types.ts';
+import { createRequire } from 'node:module';
+import { crawl, mapPool } from './crawler.js';
+import { fetchUrl, type FetchOptions, type FetchResult } from './http.js';
+import { isAllowed } from './robots.js';
+import { FindingCollector, type AuditContext, type ResourceInfo } from './context.js';
+import { checkLinks } from './checks/links.js';
+import { checkImages } from './checks/images.js';
+import { checkSpeed, pageWeight } from './checks/speed.js';
+import { checkSeo } from './checks/seo.js';
+import { checkSecurity } from './checks/security.js';
+import { checkAccessibility } from './checks/accessibility.js';
+import { scoreReport } from './scoring.js';
+import { SEVERITIES, type AuditOptions, type Report } from './types.js';
 
-const STATIC_CHECKS: StaticCheck[] = [linkCheck, imageCheck, mobileCheck, performanceCheck, securityCheck, seoCheck];
+const require = createRequire(import.meta.url);
+export const VERSION: string = (require('../package.json') as { version: string }).version;
 
-export const DEFAULT_OPTIONS: Omit<AuditOptions, 'url'> = {
-  maxPages: 10,
-  engine: 'static',
-  outDir: 'out',
-  allowPrivate: false,
-  userAgent: 'WebDoctorAI/0.1 (+website quality audit)',
-  timeoutMs: 15000,
-};
+export const DEFAULT_USER_AGENT = `webdoctor/${VERSION} (+site audit)`;
 
-export async function runAudit(input: Partial<AuditOptions> & { url: string }): Promise<AuditResult> {
-  const opts: AuditOptions = { ...DEFAULT_OPTIONS, ...input };
-  const startedAt = new Date().toISOString();
-  const start = await assertSafeTarget(opts.url, opts);
-  mkdirSync(opts.outDir, { recursive: true });
-  const fetchOpts = { allowPrivate: opts.allowPrivate, allowedHosts: opts.allowedHosts, userAgent: opts.userAgent, timeoutMs: opts.timeoutMs };
-  const ctx = new AuditContext(start.origin, fetchOpts);
-  const notes: string[] = [];
+export async function runAudit(targetUrl: string, options: AuditOptions = {}): Promise<Report> {
+  const started = new Date();
+  const maxPages = options.maxPages ?? 20;
+  const timeoutMs = options.timeoutMs ?? 10000;
+  const concurrency = options.concurrency ?? 6;
+  const checkLinksOpt = options.checkLinks ?? true;
+  const checkExternal = options.checkExternal ?? true;
+  const userAgent = options.userAgent ?? process.env.WEBDOCTOR_USER_AGENT ?? DEFAULT_USER_AGENT;
+  const fetchOpts: FetchOptions = { timeoutMs, insecureTls: options.insecureTls, userAgent, blockPrivate: options.blockPrivate };
+  const progress = options.onProgress;
 
-  const fetched = await crawl(start.toString(), opts.maxPages, fetchOpts);
-  const findings: Finding[] = [];
-  const parsed: { url: string; doc: Document }[] = [];
-  const pages: PageResult[] = [];
+  const result = await crawl(targetUrl, { maxPages, concurrency, fetch: fetchOpts, onProgress: progress });
+  const { origin } = result;
 
-  for (const page of fetched) {
-    if (page.status !== 200) {
-      findings.push({ rule: 'broken-internal-link', category: 'links', severity: 'critical', pageUrl: page.url, detail: `The audited page itself returns ${page.status || 'no response'}` });
-      pages.push({ url: page.url, status: page.status, title: '', bytes: page.bytes, loadMs: page.loadMs, screenshots: [] });
-      continue;
+  const sameOriginAllowed = (url: string) => {
+    const u = new URL(url);
+    if (u.origin !== origin) return true;
+    return isAllowed(result.robots, u.pathname + u.search, userAgent);
+  };
+  const shouldFetch = (url: string) => (checkExternal || new URL(url).origin === origin) && sameOriginAllowed(url);
+
+  // Sub-resources (images, scripts, styles...) - fetched with GET so we know their size.
+  const resources = new Map<string, ResourceInfo>();
+  for (const page of result.pages) {
+    for (const r of page.resources) {
+      const info = resources.get(r.url) ?? { url: r.url, type: r.type, foundOn: [] };
+      if (!info.foundOn.includes(page.url)) info.foundOn.push(page.url);
+      resources.set(r.url, info);
     }
-    const doc = new JSDOM(page.html, { url: page.url, virtualConsole: new VirtualConsole() }).window.document;
-    parsed.push({ url: page.url, doc });
-    pages.push({ url: page.url, status: page.status, title: doc.title, bytes: page.bytes, loadMs: page.loadMs, screenshots: [] });
-    for (const check of STATIC_CHECKS) findings.push(...(await check(page, doc, ctx)));
-    if (opts.engine === 'static') findings.push(...(await staticA11y(page)));
   }
-  findings.push(...contentCheck(parsed));
+  const resourceCache = new Map<string, Promise<FetchResult>>();
+  const getOnce = (url: string, method: 'GET' | 'HEAD') => {
+    const key = `${method} ${url}`;
+    const known = result.cache.get(url);
+    if (known) return Promise.resolve(known);
+    if (!resourceCache.has(key)) resourceCache.set(key, fetchUrl(url, { ...fetchOpts, method }));
+    return resourceCache.get(key)!;
+  };
+  progress?.(`Checking ${resources.size} images, scripts and styles`);
+  await mapPool([...resources.values()].filter((r) => shouldFetch(r.url)), concurrency, async (info) => {
+    info.result = await getOnce(info.url, 'GET');
+  });
 
-  if (opts.engine === 'browser') {
-    // Imported lazily so the static engine works on hosts without Chromium.
-    const { browserAudit } = await import('./browser/browserAudit.ts');
-    const known = new Set(findings.filter((f) => f.target && /^https?:/.test(f.target)).map((f) => f.target!));
-    const b = await browserAudit(pages, opts, known);
-    findings.push(...b.findings);
-    notes.push(...b.notes);
-  } else {
-    notes.push('Static engine: visual checks (overlapping elements, sideways scrolling, colour contrast, JavaScript console errors, screenshots and Lighthouse speed scores) run only with --engine browser.');
+  // Links.
+  const linkRefs = new Map<string, string[]>();
+  for (const page of result.pages) {
+    for (const link of page.links) {
+      const list = linkRefs.get(link) ?? [];
+      if (!list.includes(page.url)) list.push(page.url);
+      linkRefs.set(link, list);
+    }
+  }
+  const linkResults = new Map<string, FetchResult>();
+  if (checkLinksOpt) {
+    const targets = [...linkRefs.keys()].filter(shouldFetch);
+    progress?.(`Checking ${targets.length} links`);
+    await mapPool(targets, concurrency, async (url) => {
+      let res = await getOnce(url, 'HEAD');
+      if (!res.error && (res.status === 405 || res.status === 501 || res.status === 403)) res = await getOnce(url, 'GET');
+      linkResults.set(url, res);
+    });
   }
 
-  findings.sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity));
-  return { target: start.toString(), startedAt, finishedAt: new Date().toISOString(), engine: opts.engine, pages, findings, score: scoreFindings(findings), notes };
+  // Sitemap: from robots.txt if declared, otherwise /sitemap.xml.
+  const sitemapUrl = result.robots.sitemaps[0] ? new URL(result.robots.sitemaps[0], origin).href : `${origin}/sitemap.xml`;
+  const sitemapResult = await fetchUrl(sitemapUrl, { ...fetchOpts, method: 'GET' });
+
+  const ctx: AuditContext = {
+    crawl: result,
+    pages: result.pages,
+    resources,
+    linkRefs,
+    linkResults,
+    sitemap: { url: sitemapUrl, result: sitemapResult },
+    findings: new FindingCollector(),
+    checkExternal,
+  };
+
+  progress?.('Running checks');
+  if (result.pages.length === 0) {
+    const start = result.cache.get(result.startUrl);
+    const detail = !start
+      ? 'Blocked by robots.txt'
+      : start.error
+        ? (start.errorMessage ?? start.error)
+        : start.status !== 200
+          ? `HTTP ${start.status}`
+          : `Not an HTML page (${start.headers['content-type'] ?? 'unknown type'})`;
+    ctx.findings.add('site-start-page-failed', { url: result.startUrl, detail });
+  }
+  checkLinks(ctx);
+  checkImages(ctx);
+  checkSpeed(ctx);
+  checkSeo(ctx);
+  checkSecurity(ctx);
+  const accessibilityEngine = await checkAccessibility(ctx);
+
+  const findings = ctx.findings.list();
+  const summary = Object.fromEntries(SEVERITIES.map((s) => [s, findings.filter((f) => f.severity === s).length])) as Report['summary'];
+  summary.total = findings.length;
+
+  const pages = result.pages.map((p) => {
+    const w = pageWeight(ctx, p.url);
+    const title = p.dom.window.document.title.trim();
+    return {
+      url: p.url,
+      status: p.result.status,
+      timeMs: p.result.timeMs,
+      htmlBytes: p.result.transferBytes,
+      totalBytes: w.totalBytes,
+      requests: w.requests,
+      ...(title ? { title } : {}),
+    };
+  });
+
+  for (const p of result.pages) p.dom.window.close();
+  const finished = new Date();
+
+  return {
+    schemaVersion: '1.0',
+    tool: { name: 'webdoctor', version: VERSION },
+    target: result.startUrl,
+    startedAt: started.toISOString(),
+    finishedAt: finished.toISOString(),
+    durationMs: finished.getTime() - started.getTime(),
+    options: { maxPages, timeoutMs, checkLinks: checkLinksOpt, checkExternal, userAgent },
+    pages,
+    skippedByRobots: result.skippedByRobots,
+    scores: scoreReport(findings),
+    summary,
+    findings,
+    accessibilityEngine,
+  };
 }

@@ -1,25 +1,54 @@
-import { snippet, type StaticCheck } from './context.ts';
-import type { Finding } from '../types.ts';
+import type { AuditContext } from '../context.js';
 
-export const securityCheck: StaticCheck = (page, doc) => {
-  const findings: Finding[] = [];
-  const u = new URL(page.url);
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
-  if (u.protocol === 'http:' && !local) {
-    findings.push({ rule: 'no-https', category: 'seo', severity: 'high', pageUrl: page.url, detail: 'Page is served over plain HTTP: browsers mark it "Not secure"' });
+const LOOKS_SECURE_FRAME = /frame-ancestors/i;
+
+export function parseCookie(header: string): { name: string; secure: boolean; httpOnly: boolean; sameSite: boolean } {
+  const parts = header.split(';').map((p) => p.trim());
+  const name = (parts[0] ?? '').split('=')[0] ?? '';
+  const attrs = parts.slice(1).map((p) => p.toLowerCase());
+  return {
+    name,
+    secure: attrs.includes('secure'),
+    httpOnly: attrs.includes('httponly'),
+    sameSite: attrs.some((a) => a.startsWith('samesite=')),
+  };
+}
+
+export function checkSecurity(ctx: AuditContext): void {
+  const start = new URL(ctx.crawl.startUrl);
+  if (start.protocol !== 'https:') {
+    ctx.findings.add('security-no-https', { url: ctx.crawl.startUrl, detail: 'Page loaded over http://' });
   }
-  for (const form of Array.from(doc.querySelectorAll('form'))) {
-    const action = (form as HTMLFormElement).action;
-    const hasPassword = !!form.querySelector('input[type="password"]');
-    if (action.startsWith('http:') && !local && (hasPassword || u.protocol === 'https:')) {
-      findings.push({ rule: 'insecure-form', category: 'seo', severity: 'high', pageUrl: page.url, detail: `Form sends data unencrypted to ${action}`, evidence: snippet(form) });
+
+  for (const page of ctx.pages) {
+    const url = page.url;
+    const h = page.result.headers;
+    const https = new URL(page.result.url).protocol === 'https:';
+
+    if (https && !h['strict-transport-security']) ctx.findings.add('security-hsts-missing', { url });
+    const csp = h['content-security-policy'] ?? '';
+    if (!csp) ctx.findings.add('security-csp-missing', { url });
+    if ((h['x-content-type-options'] ?? '').toLowerCase() !== 'nosniff') ctx.findings.add('security-xcto-missing', { url });
+    if (!h['x-frame-options'] && !LOOKS_SECURE_FRAME.test(csp)) ctx.findings.add('security-frame-protection-missing', { url });
+    if (!h['referrer-policy']) ctx.findings.add('security-referrer-policy-missing', { url });
+
+    if (https) {
+      const insecure = page.resources.filter((r) => r.url.startsWith('http:')).map((r) => r.url);
+      const doc = page.dom.window.document;
+      for (const f of Array.from(doc.querySelectorAll('form[action]'))) {
+        const action = f.getAttribute('action') ?? '';
+        if (action.startsWith('http:')) insecure.push(action);
+      }
+      if (insecure.length) ctx.findings.add('security-mixed-content', { url, detail: insecure.join(', ') });
+    }
+
+    for (const raw of page.result.setCookies) {
+      const c = parseCookie(raw);
+      const missing: string[] = [];
+      if (https && !c.secure) missing.push('Secure');
+      if (!c.httpOnly) missing.push('HttpOnly');
+      if (!c.sameSite) missing.push('SameSite');
+      if (missing.length) ctx.findings.add('security-cookie-flags', { url, detail: `Cookie "${c.name}" is missing ${missing.join(', ')}` });
     }
   }
-  if (u.protocol === 'https:') {
-    const mixed = Array.from(doc.querySelectorAll('img[src^="http:"], script[src^="http:"], link[href^="http:"][rel~="stylesheet"], iframe[src^="http:"]'));
-    if (mixed.length) {
-      findings.push({ rule: 'mixed-content', category: 'seo', severity: 'medium', pageUrl: page.url, detail: `${mixed.length} resource(s) load over HTTP on an HTTPS page`, evidence: mixed.slice(0, 3).map((e) => snippet(e)).join('\n') });
-    }
-  }
-  return findings;
-};
+}

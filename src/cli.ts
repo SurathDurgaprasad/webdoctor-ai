@@ -1,69 +1,122 @@
 #!/usr/bin/env node
-import { parseArgs } from 'node:util';
-import { writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { runAudit } from './audit.ts';
-import { renderHtml } from './report/html.ts';
-import { renderPdf } from './report/pdf.ts';
-import { aiDiagnosis } from './report/aiSummary.ts';
-import { UnsafeTargetError } from './safety.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Command, InvalidArgumentError } from 'commander';
+import { createRequire } from 'node:module';
+import { CATEGORIES } from './types.js';
 
-const HELP = `WebDoctor AI: website quality audit
+// Heavy modules (jsdom, axe-core, Playwright) are imported lazily, after the
+// arguments are validated, so usage errors are reported instantly.
+const VERSION: string = (createRequire(import.meta.url)('../package.json') as { version: string }).version;
 
-Usage: webdoctor <url> [options]
+const FORMATS = ['html', 'pdf', 'json'] as const;
+type Format = (typeof FORMATS)[number];
 
-  --engine static|browser   static = no browser needed (default); browser = Playwright + axe + Lighthouse
-  --max-pages N             pages to crawl on the same site (default 10)
-  --out DIR                 output folder (default ./out)
-  --pdf                     also write report.pdf
-  --allow-private           allow localhost/private IPs (only for sites you own, e.g. the fixture)
-  --business NAME           business name shown on the report
-  --ai                      rewrite the diagnosis with Claude (needs ANTHROPIC_API_KEY or ant auth login)
-  --fail-under SCORE        exit 2 if the score is below SCORE (for CI)
-`;
+class UsageError extends Error {}
 
-const { values, positionals } = parseArgs({
-  allowPositionals: true,
-  options: {
-    engine: { type: 'string', default: 'static' },
-    'max-pages': { type: 'string', default: '10' },
-    out: { type: 'string', default: 'out' },
-    pdf: { type: 'boolean', default: false },
-    'allow-private': { type: 'boolean', default: false },
-    business: { type: 'string' },
-    'fail-under': { type: 'string' },
-    ai: { type: 'boolean', default: false },
-    help: { type: 'boolean', short: 'h' },
-  },
-});
-
-if (values.help || !positionals[0]) {
-  console.log(HELP);
-  process.exit(values.help ? 0 : 1);
+function positiveInt(value: string): number {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1) throw new InvalidArgumentError('must be a positive whole number');
+  return n;
 }
 
-const outDir = resolve(values.out!);
-try {
-  const result = await runAudit({
-    url: positionals[0],
-    engine: values.engine === 'browser' ? 'browser' : 'static',
-    maxPages: Number(values['max-pages']),
-    outDir,
-    allowPrivate: values['allow-private'],
-  });
-  if (values.ai) result.aiSummary = await aiDiagnosis(result, values.business);
-  writeFileSync(join(outDir, 'report.json'), JSON.stringify(result, null, 2));
-  writeFileSync(join(outDir, 'report.html'), renderHtml(result, { business: values.business }));
-  if (values.pdf) await renderPdf(result, join(outDir, 'report.pdf'), { business: values.business });
-  const counts = result.findings.reduce<Record<string, number>>((a, f) => ((a[f.severity] = (a[f.severity] ?? 0) + 1), a), {});
-  console.log(`Score ${result.score}/100 · ${result.pages.length} page(s) · ${result.findings.length} finding(s) ${JSON.stringify(counts)}`);
-  for (const n of result.notes) console.log(`note: ${n}`);
-  console.log(`Report: ${join(outDir, 'report.html')}`);
-  if (values['fail-under'] && result.score < Number(values['fail-under'])) process.exit(2);
-} catch (err) {
-  if (err instanceof UnsafeTargetError) {
-    console.error(`Refused: ${err.message}`);
-    process.exit(3);
+function parseFormats(value: string): Format[] {
+  const list = value.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+  for (const f of list) {
+    if (!(FORMATS as readonly string[]).includes(f)) throw new UsageError(`Unknown format "${f}". Use any of: ${FORMATS.join(', ')}`);
   }
-  throw err;
+  return [...new Set(list)] as Format[];
 }
+
+function parseTarget(value: string): string {
+  try {
+    const u = new URL(value);
+    if (u.protocol === 'http:' || u.protocol === 'https:') return u.href;
+  } catch {
+    /* fall through */
+  }
+  throw new UsageError(`"${value}" is not a valid http(s) URL, e.g. https://example.com`);
+}
+
+const program = new Command();
+program.name('webdoctor').description('Audit a website for broken links, images, speed, SEO, security and accessibility.').version(VERSION);
+
+program
+  .command('audit')
+  .argument('<url>', 'start URL, e.g. https://example.com')
+  .option('-o, --out <dir>', 'output folder', 'report')
+  .option('-f, --format <list>', 'comma-separated: html,pdf,json', 'html,json')
+  .option('--max-pages <n>', 'maximum pages to crawl', positiveInt, 20)
+  .option('--timeout <ms>', 'per-request timeout in milliseconds', positiveInt, 10000)
+  .option('--concurrency <n>', 'parallel requests', positiveInt, 6)
+  .option('--no-links', 'skip checking <a href> targets')
+  .option('--no-external', 'do not request links or files on other domains')
+  .option('--insecure', 'accept self-signed TLS certificates (local testing only)', false)
+  .option('--fail-under <score>', 'exit with code 1 if the overall score is below this', Number)
+  .option('-q, --quiet', 'only print the summary', false)
+  .action(async (url: string, opts) => {
+    const target = parseTarget(url);
+    const formats = parseFormats(opts.format);
+    const { runAudit } = await import('./audit.js');
+    const { renderHtml, CATEGORY_LABEL } = await import('./report/html.js');
+    const { toJson } = await import('./report/json.js');
+    const { writePdf } = await import('./report/pdf.js');
+    const outDir = path.resolve(opts.out);
+    const log = (m: string) => {
+      if (!opts.quiet) process.stdout.write(`  ${m}\n`);
+    };
+
+    process.stdout.write(`webdoctor ${VERSION}: auditing ${target}\n`);
+    const report = await runAudit(target, {
+      maxPages: opts.maxPages,
+      timeoutMs: opts.timeout,
+      concurrency: opts.concurrency,
+      checkLinks: opts.links,
+      checkExternal: opts.external,
+      insecureTls: opts.insecure,
+      onProgress: log,
+    });
+
+    fs.mkdirSync(outDir, { recursive: true });
+    const written: string[] = [];
+    const html = renderHtml(report);
+    if (formats.includes('html')) {
+      const f = path.join(outDir, 'report.html');
+      fs.writeFileSync(f, html);
+      written.push(f);
+    }
+    if (formats.includes('json')) {
+      const f = path.join(outDir, 'report.json');
+      fs.writeFileSync(f, toJson(report));
+      const schemaSrc = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'schema', 'report.schema.json');
+      if (fs.existsSync(schemaSrc)) fs.copyFileSync(schemaSrc, path.join(outDir, 'report.schema.json'));
+      written.push(f);
+    }
+    if (formats.includes('pdf')) {
+      const f = path.join(outDir, 'report.pdf');
+      const engine = await writePdf(report, html, f);
+      written.push(`${f} (${engine === 'chromium' ? 'Chromium' : 'pdfkit fallback'})`);
+    }
+
+    process.stdout.write(`\nOverall score: ${report.scores.overall}/100\n`);
+    for (const c of CATEGORIES) process.stdout.write(`  ${CATEGORY_LABEL[c].padEnd(24)} ${String(report.scores[c]).padStart(3)}\n`);
+    const s = report.summary;
+    process.stdout.write(`Findings: ${s.critical} critical, ${s.high} high, ${s.medium} medium, ${s.low} low across ${report.pages.length} pages\n`);
+    for (const w of written) process.stdout.write(`Wrote ${w}\n`);
+
+    if (typeof opts.failUnder === 'number' && Number.isFinite(opts.failUnder) && report.scores.overall < opts.failUnder) {
+      process.stdout.write(`Score ${report.scores.overall} is below --fail-under ${opts.failUnder}\n`);
+      process.exitCode = 1;
+    }
+  });
+
+program.parseAsync(process.argv).catch((err: unknown) => {
+  if (err instanceof UsageError) {
+    process.stderr.write(`webdoctor: ${err.message}\n`);
+    process.exitCode = 2;
+  } else {
+    process.stderr.write(`webdoctor: ${err instanceof Error ? err.message : String(err)}\n`);
+    process.exitCode = 3;
+  }
+});

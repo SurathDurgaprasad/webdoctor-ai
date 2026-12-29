@@ -1,127 +1,119 @@
-# WebDoctor AI
+# webdoctor
 
-Website quality auditor for small businesses. Give it a URL; it crawls the
-site (same origin, robots.txt respected, page budget), runs link, image,
-phone, speed, security, search, spelling and accessibility checks, and writes
-a plain-English report: what is wrong, what it costs the business, how to fix
-it, plus technical evidence and reproduction steps for the developer.
+webdoctor is a command-line website auditor built with Node.js and TypeScript. It crawls a site's own pages, respects `robots.txt`, and checks six areas: links, images, speed, SEO, security and accessibility. Each problem gets a severity, a plain-English "why it matters" and "how to fix it" written for a non-technical small-business owner, and the list of affected URLs. Each area gets a score from 0 to 100.
 
-Outputs: `report.html`, `report.pdf`, `report.json` (machine-readable, for CI or a dashboard).
+It runs as a command-line tool and as a small web server with a form (`npm run serve`, see [HOSTING.md](HOSTING.md)). It writes three kinds of report:
 
-## Quick start
+- **HTML**: a single self-contained page that works offline.
+- **PDF**: the HTML report printed by Playwright's Chromium. If Chromium can't start, webdoctor builds a plainer PDF with pdfkit instead.
+- **JSON**: machine-readable output that follows [`schema/report.schema.json`](schema/report.schema.json) (JSON Schema 2020-12).
 
-```bash
-npm install                      # Node >= 22.18 (runs TypeScript directly, no build step)
-npm run fixture                  # deliberately broken test site on http://127.0.0.1:4173/
-node src/cli.ts http://127.0.0.1:4173/ --allow-private --pdf --business "Sunrise Bakery" --out out
-npm test                         # 14 tests, including an end-to-end audit of the fixture
-npm run serve                    # web form on http://localhost:8080
-```
+## Setup
 
-## Two engines
-
-| | `--engine static` (default) | `--engine browser` |
-|---|---|---|
-| Needs | Node only | Node + Chromium (`npx playwright install chromium`) |
-| Broken links, images, CSS, JS files | yes | yes |
-| Viewport, fixed-width layouts | yes | yes |
-| Spelling, placeholder text, SEO, HTTPS, insecure forms | yes | yes |
-| axe-core accessibility | yes, in jsdom (no colour contrast) | yes, full, in Chromium |
-| Desktop + mobile (Pixel 7) screenshots | no | yes |
-| Overlapping buttons/links, with a marked screenshot | no | yes |
-| Sideways scrolling on phones, tap-target size | no | yes |
-| JavaScript console errors, failed requests | no | yes |
-| Lighthouse mobile performance score | no | yes (`WEBDOCTOR_LIGHTHOUSE=0` to skip) |
-
-The static engine never executes page JavaScript (jsdom `runScripts: 'outside-only'`), so it is safe to point at untrusted sites from a shared server.
-
-**Status of the browser engine:** verified in GitHub Actions (`browser-engine` job).
-On the fixture it finds the "Order now" button hidden under the promo banner
-(desktop and mobile, with marked screenshots), the `trackOrder` console error,
-the sideways-scrolling strip on the contact page, low-contrast text on the menu
-page, small tap targets, and a Lighthouse mobile score of about 80. The full
-browser report, screenshots included, is attached to each run as the
-`browser-report` artifact.
-
-## AI diagnosis (optional)
-
-`--ai` rewrites the report's diagnosis paragraph with Claude (`claude-opus-5-6`,
-low effort, server-side refusal fallbacks on). Only issue titles, severities and
-page counts are sent, never page content, so text on an audited site cannot
-steer the model. Any failure falls back to the built-in deterministic diagnosis.
+Requirements: Node 20 or newer (built and tested on Node 24, Windows 11). Everything installs into the project folder. Nothing is installed globally.
 
 ```bash
-ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+npm install          # Playwright is pinned; it does not download browsers by itself
+npm run build        # compiles src/ to dist/
 ```
 
-Override the model with `WEBDOCTOR_MODEL`. Claude Opus 5.6 needs 30-day data retention on the Anthropic account. Not yet run against the live API.
+To make PDFs, webdoctor needs a Chromium. It first tries Playwright's default browser. If that is missing, it looks in Playwright's browser cache (`%LOCALAPPDATA%\ms-playwright`, `~/.cache/ms-playwright`) for any `chromium-*` or `chromium_headless_shell-*` revision. You can also point `WEBDOCTOR_CHROMIUM_PATH` at a Chrome or Chromium executable. If no browser is found, the pdfkit fallback is used.
 
-## Safety built in
+## Usage
 
-- SSRF guard: only http/https, no embedded credentials, and any host resolving to loopback, private, link-local (cloud metadata), CGNAT or multicast ranges is refused. Every redirect hop is re-checked, and in browser mode every browser request is routed through the same guard.
-- `--allow-private` / `WEBDOCTOR_ALLOW_PRIVATE=1` exist only for auditing your own local fixture.
-- Optional host allow-list (`allowedHosts`) for "customer-authorised sites only" plans.
-- Polite crawling: robots.txt, page budget, HEAD for external links, one fetch per resource per run.
-- Read-only: forms are never submitted.
-- Web form: per-IP rate limit, request size limit, job queue with fixed concurrency, reports served with a strict CSP and `nosniff`.
+```bash
+node bin/webdoctor.js audit https://example.com --out report --format html,pdf,json
+# or, without building:
+npm run audit -- https://example.com --out report --format html,pdf,json
+```
 
-## Layout
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `-o, --out <dir>` | `report` | Output folder. Files are named `report.html`, `report.pdf` and `report.json`; `report.schema.json` is copied next to the JSON. |
+| `-f, --format <list>` | `html,json` | Any of `html`, `pdf`, `json`, separated by commas. |
+| `--max-pages <n>` | 20 | Most HTML pages to crawl on the same origin. |
+| `--timeout <ms>` | 10000 | Timeout for each request. A link that takes longer is reported as "never finishes loading". |
+| `--concurrency <n>` | 6 | Number of requests made in parallel. |
+| `--no-links` | | Skip checking `<a href>` targets. |
+| `--no-external` | | Don't request links or files on other domains. |
+| `--insecure` | off | Accept self-signed TLS certificates. Use it only for local testing. |
+| `--fail-under <score>` | | Exit with code 1 if the overall score is below this value (useful in CI). |
+| `-q, --quiet` | | Print only the summary. |
+
+Exit codes: `0` success, `1` score below `--fail-under`, `2` usage error (bad URL, unknown format), `3` unexpected error.
+
+To try it on the bundled fixtures without any network (it starts a local HTTPS server, audits it and stops the server):
+
+```bash
+npm run demo                # broken fixture  -> output/broken-site/report.{html,pdf,json}
+npm run demo -- clean-site  # clean fixture   -> output/clean-site/...
+```
+
+## What is checked
+
+| Area | Checks (rule ids) |
+| --- | --- |
+| Links | start page fails to load (`site-start-page-failed`), 4xx/5xx (`link-broken`), timeouts (`link-timeout`), unreachable hosts (`link-unreachable`) |
+| Images | missing alt (`image-missing-alt`), files over 300 KB (`image-oversized`), missing width/height (`image-missing-dimensions`), broken src (`image-broken`) |
+| Speed | server response over 800 ms, page weight over 1 MB, more than 30 requests, render-blocking `<script>` in `<head>`, text files over 1 KB sent without gzip/br, static files without Cache-Control max-age or Expires |
+| SEO | title missing or not 10-60 characters, meta description, exactly one h1, canonical, `lang`, phone viewport tag (`seo-viewport-missing`), robots `noindex` (meta tag or X-Robots-Tag), `sitemap.xml` (or the one named in robots.txt), Open Graph og:title, og:description and og:image |
+| Security | HTTPS, HSTS, CSP, X-Content-Type-Options, X-Frame-Options or CSP frame-ancestors, Referrer-Policy, mixed content (http:// files or form actions on https pages), cookie flags Secure, HttpOnly and SameSite |
+| Accessibility | axe-core (WCAG 2.0/2.1 A and AA tags) run inside jsdom, plus built-in checks for heading order, colour contrast (where colours are computable from inline styles) and vague link text ("click here"). If axe-core cannot run, built-in checks for alt text, form labels, `lang`, page title and link names are used instead. |
+
+**Scoring.** Each area starts at 100. Every finding subtracts points by severity (critical 30, high 15, medium 7, low 3, info 0). A finding that affects many URLs costs more, up to twice as much, with diminishing returns. The overall score is the mean of the six area scores. See `src/scoring.ts`.
+
+## Web server and hosting
+
+```bash
+npm run serve                 # form on http://localhost:8080 (tsx, no build)
+npm run build && npm start    # production: node dist/server.js
+```
+
+The server queues audits, rate-limits each client and refuses private, loopback and cloud-metadata addresses on every connection (SSRF guard in `src/safety.ts`). `Dockerfile`, `Dockerfile.browser`, `render.yaml`, the CI workflow and the landing page in `site/` are described in [HOSTING.md](HOSTING.md).
+
+## Environment variables
+
+No API keys or secrets are needed. Copy `.env.example` if you want to override defaults. The server's settings are listed in [HOSTING.md](HOSTING.md). webdoctor reads these from the process environment (it does not load `.env` files itself):
+
+| Variable | Purpose |
+| --- | --- |
+| `WEBDOCTOR_CHROMIUM_PATH` | Chromium or Chrome executable used for the PDF. Optional. |
+| `WEBDOCTOR_USER_AGENT` | User-Agent sent while crawling. robots.txt rules are matched against it. Optional. |
+
+## Architecture
 
 ```
 src/
-  cli.ts, server.ts          entry points
-  audit.ts                   orchestrator (crawl → checks → score)
-  crawl.ts, fetcher.ts       BFS crawler, SSRF-safe fetch, robots.txt
-  safety.ts                  URL / IP validation
-  checks/                    static checks (links, images, mobile, performance, security, seo, content, a11y)
-  browser/                   Playwright engine, in-page overlap/overflow detection, Lighthouse
-  report/                    impact catalogue, scoring, grouping, HTML, PDF, AI diagnosis
-fixtures/site/               "Sunrise Bakery" test site with planted defects
-test/                        node:test suites + fixture server
-samples/sunrise-bakery/      sample report (HTML, PDF, JSON)
+  cli.ts            commander CLI; validates arguments, lazy-loads the heavy modules
+  server.ts         web form, job queue, rate limit, report downloads (npm run serve / npm start)
+  safety.ts         SSRF guard: target validation and a public-only DNS lookup for http.ts
+  audit.ts          runAudit(): crawl -> fetch sub-resources and links -> sitemap -> checks -> scores
+  crawler.ts        same-origin BFS crawl, robots.txt aware, parses pages with jsdom
+  http.ts           node:http/https client: raw headers, every Set-Cookie, bytes on the wire, timeouts
+  robots.ts         robots.txt parser (groups, Allow/Disallow, * and $, Sitemap)
+  rules.ts          rule catalogue: severity + plain-English title/why/fix, thresholds
+  context.ts        AuditContext and FindingCollector (merges repeated occurrences per rule)
+  scoring.ts        0-100 score per area and overall
+  checks/           links, images, speed, seo, security, accessibility (axe-core + built-in rules)
+  report/html.ts    self-contained HTML report
+  report/pdf.ts     Chromium PDF (finds a cached Playwright Chromium) with a pdfkit fallback
+  report/json.ts    JSON output, matching schema/report.schema.json
+fixtures/
+  broken-site/      site with planted defects (+ _server.json: headers, delays, generated files)
+  clean-site/       well-built site that should score high
+tests/              vitest suites; helpers/fixture-server.ts serves fixtures over HTTP or HTTPS
+site/               static landing page (checks, how it works, proposed prices)
+scripts/            demo.ts (serve, audit and stop), shot.cjs and printshot.cjs (screenshots for manual review)
 ```
 
-## Scoring
+## Languages and native review
 
-Each rule's penalty is its severity weight (critical 15, high 8, medium 3, low 1)
-times `1 + log2(occurrences)`, capped at 3× the weight, so a rule repeated on 50
-pages cannot sink the score alone. Score = `100 × e^(−penalty/120)`.
+The product contains no Telugu, Hindi or Tamil text. [`NATIVE_REVIEW.md`](NATIVE_REVIEW.md) lists 0 strings. Any such string added later must be listed there with the status "needs native-speaker review".
 
-## Configuration (server)
+## Sample data
 
-| Variable | Default | |
-|---|---|---|
-| `PORT` | 8080 | |
-| `WEBDOCTOR_ENGINE` | static | `browser` for the full check |
-| `WEBDOCTOR_MAX_PAGES` | 10 | |
-| `WEBDOCTOR_CONCURRENCY` | 2 | audits in parallel |
-| `WEBDOCTOR_RATE_PER_HOUR` | 5 | per client IP |
-| `WEBDOCTOR_DATA` | data/jobs | report storage |
-| `CHROMIUM_PATH` | Playwright's | custom Chromium |
+Every business, person, phone number (+91 90000 000XX) and email address (example.com) in the fixtures is invented.
 
-## Deploy (Render)
+## Testing
 
-`render.yaml` is a Render Blueprint for a Docker web service in Singapore.
-
-| Stage | Image | Render plan | Cost (Render's list price, Dec 2026) |
-|---|---|---|---|
-| 1. Free quick check | `Dockerfile` (Node only) | `free` (512 MB, sleeps when idle) | $0 |
-| 2. Paid full check | `Dockerfile.browser` (Playwright + Chromium) | `1c-2g` (1 CPU, 2 GB) | $25/month |
-
-1. Push this folder to a GitHub repository.
-2. In Render, choose New > Blueprint and pick the repository. Render reads `render.yaml`.
-3. Deploys wait for the GitHub checks to pass (`autoDeployTrigger: checksPass`).
-
-`.github/workflows/ci.yml` runs type-checks and tests, builds both images, and runs
-the browser engine against the fixture, failing if the overlap, console-error,
-mobile-overflow or contrast defects are not found. The browser report is uploaded
-as a build artifact.
-
-Reports are kept in `/tmp` and in memory, so they disappear when the service
-restarts. Add a database and object storage before selling monitoring plans.
-
-## Next steps to go live
-
-1. Let the GitHub workflow run the browser engine and fix anything it turns up.
-2. Persist jobs (SQLite/Postgres) instead of in-memory; add accounts, Razorpay checkout, scheduled monitoring and email alerts.
-3. Domain-ownership check (DNS TXT or meta tag) before full audits and monitoring.
+See [TESTING.md](TESTING.md). Run the tests with `npm test`.

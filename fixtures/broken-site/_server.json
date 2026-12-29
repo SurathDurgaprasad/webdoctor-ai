@@ -1,0 +1,12 @@
+{
+  "headers": {},
+  "compress": false,
+  "cookies": ["session=abc123; Path=/"],
+  "routes": {
+    "/server-error": { "status": 500 },
+    "/slow-page.html": { "delayMs": 6000 },
+    "/slowish.html": { "delayMs": 1500 },
+    "/images/huge.jpg": { "generate": { "bytes": 1300000, "type": "image/jpeg" } },
+    "/images/tile-*.png": { "generate": { "bytes": 400, "type": "image/png" } }
+  }
+}

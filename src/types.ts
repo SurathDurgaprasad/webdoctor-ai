@@ -1,76 +1,93 @@
-export type Severity = 'critical' | 'high' | 'medium' | 'low';
+export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info';
+export type Category = 'links' | 'images' | 'speed' | 'seo' | 'security' | 'accessibility';
 
-export type Category =
-  | 'links'
-  | 'images'
-  | 'mobile'
-  | 'performance'
-  | 'accessibility'
-  | 'content'
-  | 'seo'
-  | 'stability'
-  | 'layout';
+export const CATEGORIES: Category[] = ['links', 'images', 'speed', 'seo', 'security', 'accessibility'];
+export const SEVERITIES: Severity[] = ['critical', 'high', 'medium', 'low', 'info'];
 
-/** One defect found on one page. `rule` keys into the impact catalogue. */
-export interface Finding {
-  rule: string;
-  category: Category;
-  severity: Severity;
-  pageUrl: string;
-  /** Short technical statement of what is wrong. */
-  detail: string;
-  /** CSS selector, URL or text that pinpoints the defect. */
-  target?: string;
-  /** HTML or text excerpt shown as evidence in the report. */
-  evidence?: string;
-  /** Path (relative to the report) of a screenshot showing the defect. */
-  screenshot?: string;
-  /** Steps a developer can follow to see the defect. */
-  reproduce?: string[];
+export interface Affected {
+  /** The URL that has the problem (a page, image, link target, ...). */
+  url: string;
+  /** Short technical detail, e.g. "HTTP 404" or the offending HTML. */
+  detail?: string;
+  /** Pages on which the URL was referenced (for links and resources). */
+  foundOn?: string[];
 }
 
-export interface PageResult {
+export interface Finding {
+  /** Unique id within the report. */
+  id: string;
+  /** Stable rule identifier, e.g. "seo-title-missing". */
+  ruleId: string;
+  category: Category;
+  severity: Severity;
+  title: string;
+  /** Plain-English: why this matters to a small-business owner. */
+  why: string;
+  /** Plain-English: how to fix it. */
+  fix: string;
+  affected: Affected[];
+  /** Optional link to more reading. */
+  learnMore?: string;
+}
+
+export interface Scores {
+  overall: number;
+  links: number;
+  images: number;
+  speed: number;
+  seo: number;
+  security: number;
+  accessibility: number;
+}
+
+export interface PageSummary {
   url: string;
   status: number;
-  title: string;
-  bytes: number;
-  loadMs: number;
-  screenshots: { label: string; path: string }[];
+  timeMs: number;
+  /** Bytes of the HTML document as transferred. */
+  htmlBytes: number;
+  /** HTML + all sub-resources (images, scripts, styles) as transferred. */
+  totalBytes: number;
+  /** 1 (the document) + number of unique sub-resources. */
+  requests: number;
+  title?: string;
 }
 
 export interface AuditOptions {
-  url: string;
-  maxPages: number;
-  engine: 'static' | 'browser';
-  outDir: string;
-  /** Allow localhost / private addresses (only for your own fixture sites). */
-  allowPrivate: boolean;
-  /** If set, only these hostnames may be audited. */
-  allowedHosts?: string[];
-  userAgent: string;
-  timeoutMs: number;
+  maxPages?: number;
+  timeoutMs?: number;
+  concurrency?: number;
+  /** Accept self-signed TLS certificates (useful for local test servers). */
+  insecureTls?: boolean;
+  /** Check every <a href> target. Default true. */
+  checkLinks?: boolean;
+  /** Also check links/resources on other origins. Default true. */
+  checkExternal?: boolean;
+  userAgent?: string;
+  /** Refuse private/loopback hosts on every request (SSRF guard; the web server turns this on). */
+  blockPrivate?: boolean;
+  /** Called with progress messages. */
+  onProgress?: (msg: string) => void;
 }
 
-export interface AuditResult {
+export interface Report {
+  schemaVersion: '1.0';
+  tool: { name: 'webdoctor'; version: string };
   target: string;
   startedAt: string;
   finishedAt: string;
-  engine: AuditOptions['engine'];
-  pages: PageResult[];
+  durationMs: number;
+  options: {
+    maxPages: number;
+    timeoutMs: number;
+    checkLinks: boolean;
+    checkExternal: boolean;
+    userAgent: string;
+  };
+  pages: PageSummary[];
+  skippedByRobots: string[];
+  scores: Scores;
+  summary: Record<Severity, number> & { total: number };
   findings: Finding[];
-  score: number;
-  /** Notes about checks that could not run (e.g. browser-only checks in static mode). */
-  notes: string[];
-  /** Optional LLM-written diagnosis (see report/aiSummary.ts). */
-  aiSummary?: string;
-}
-
-/** Parsed page handed to every static check. */
-export interface FetchedPage {
-  url: string;
-  status: number;
-  html: string;
-  bytes: number;
-  loadMs: number;
-  headers: Record<string, string>;
+  accessibilityEngine: 'axe-core+jsdom' | 'builtin';
 }

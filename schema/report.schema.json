@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/webdoctor/report.schema.json",
+  "title": "webdoctor audit report",
+  "type": "object",
+  "required": [
+    "schemaVersion", "tool", "target", "startedAt", "finishedAt", "durationMs", "options",
+    "pages", "skippedByRobots", "scores", "summary", "findings", "accessibilityEngine"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "const": "1.0" },
+    "tool": {
+      "type": "object",
+      "required": ["name", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "const": "webdoctor" },
+        "version": { "type": "string" }
+      }
+    },
+    "target": { "type": "string", "format": "uri" },
+    "startedAt": { "type": "string", "format": "date-time" },
+    "finishedAt": { "type": "string", "format": "date-time" },
+    "durationMs": { "type": "integer", "minimum": 0 },
+    "options": {
+      "type": "object",
+      "required": ["maxPages", "timeoutMs", "checkLinks", "checkExternal", "userAgent"],
+      "additionalProperties": false,
+      "properties": {
+        "maxPages": { "type": "integer", "minimum": 1 },
+        "timeoutMs": { "type": "integer", "minimum": 1 },
+        "checkLinks": { "type": "boolean" },
+        "checkExternal": { "type": "boolean" },
+        "userAgent": { "type": "string" }
+      }
+    },
+    "pages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["url", "status", "timeMs", "htmlBytes", "totalBytes", "requests"],
+        "additionalProperties": false,
+        "properties": {
+          "url": { "type": "string", "format": "uri" },
+          "status": { "type": "integer" },
+          "timeMs": { "type": "integer", "minimum": 0 },
+          "htmlBytes": { "type": "integer", "minimum": 0 },
+          "totalBytes": { "type": "integer", "minimum": 0 },
+          "requests": { "type": "integer", "minimum": 1 },
+          "title": { "type": "string" }
+        }
+      }
+    },
+    "skippedByRobots": { "type": "array", "items": { "type": "string", "format": "uri" } },
+    "scores": {
+      "type": "object",
+      "required": ["overall", "links", "images", "speed", "seo", "security", "accessibility"],
+      "additionalProperties": false,
+      "properties": {
+        "overall": { "$ref": "#/$defs/score" },
+        "links": { "$ref": "#/$defs/score" },
+        "images": { "$ref": "#/$defs/score" },
+        "speed": { "$ref": "#/$defs/score" },
+        "seo": { "$ref": "#/$defs/score" },
+        "security": { "$ref": "#/$defs/score" },
+        "accessibility": { "$ref": "#/$defs/score" }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["critical", "high", "medium", "low", "info", "total"],
+      "additionalProperties": false,
+      "properties": {
+        "critical": { "type": "integer", "minimum": 0 },
+        "high": { "type": "integer", "minimum": 0 },
+        "medium": { "type": "integer", "minimum": 0 },
+        "low": { "type": "integer", "minimum": 0 },
+        "info": { "type": "integer", "minimum": 0 },
+        "total": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } },
+    "accessibilityEngine": { "enum": ["axe-core+jsdom", "builtin"] }
+  },
+  "$defs": {
+    "score": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "finding": {
+      "type": "object",
+      "required": ["id", "ruleId", "category", "severity", "title", "why", "fix", "affected"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^F[0-9]{3,}$" },
+        "ruleId": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+        "category": { "enum": ["links", "images", "speed", "seo", "security", "accessibility"] },
+        "severity": { "enum": ["critical", "high", "medium", "low", "info"] },
+        "title": { "type": "string", "minLength": 1 },
+        "why": { "type": "string", "minLength": 1 },
+        "fix": { "type": "string", "minLength": 1 },
+        "learnMore": { "type": "string", "format": "uri" },
+        "affected": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["url"],
+            "additionalProperties": false,
+            "properties": {
+              "url": { "type": "string", "minLength": 1 },
+              "detail": { "type": "string" },
+              "foundOn": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        }
+      }
+    }
+  }
+}

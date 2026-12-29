@@ -1,79 +1,167 @@
-import { diagnosis, groupIssues, verdict, type Issue } from './group.ts';
-import type { AuditResult, Severity } from '../types.ts';
+/**
+ * Self-contained HTML report: one file, inline CSS, no scripts, works offline.
+ * The look (masthead, big score, pulse trace, severity colours) comes from the
+ * WebDoctor AI cloud build; the content follows this build's Report type.
+ */
+import { CATEGORIES, type Category, type Finding, type Report, type Severity } from '../types.js';
 
-const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+export const CATEGORY_LABEL: Record<Category, string> = {
+  links: 'Links',
+  images: 'Images',
+  speed: 'Speed',
+  seo: 'Search (SEO)',
+  security: 'Security',
+  accessibility: 'Accessibility',
+};
 
-const SEV_LABEL: Record<Severity, string> = { critical: 'Critical', high: 'Fix now', medium: 'Fix soon', low: 'Polish' };
-const CATEGORY_LABEL: Record<string, string> = { links: 'Links', images: 'Images', mobile: 'Phones', performance: 'Speed', accessibility: 'Accessibility', content: 'Content', seo: 'Search and trust', stability: 'Broken features', layout: 'Layout' };
+export const SEVERITY_LABEL: Record<Severity, string> = {
+  critical: 'Critical',
+  high: 'Fix now',
+  medium: 'Fix soon',
+  low: 'Polish',
+  info: 'For information',
+};
 
-function path(u: string): string {
-  try { const x = new URL(u); return x.pathname + x.search; } catch { return u; }
+/** Most affected URLs listed per finding; the rest are counted. */
+const MAX_AFFECTED = 50;
+
+/** Escapes text for element content and double-quoted attributes (every attribute here uses double quotes). */
+export function escapeHtml(value: unknown): string {
+  return String(value ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+}
+const esc = escapeHtml;
+
+function shortUrl(u: string, origin: string): string {
+  try {
+    const x = new URL(u);
+    return x.origin === origin ? x.pathname + x.search : x.href;
+  } catch {
+    return u;
+  }
 }
 
-/** ECG-style trace whose spikes shrink as health improves; the one decorative element of the report. */
+export function verdict(score: number): string {
+  if (score >= 90) return 'In good health';
+  if (score >= 75) return 'Minor problems';
+  if (score >= 50) return 'Needs attention';
+  return 'Needs urgent attention';
+}
+
+/** One plain sentence: overall score, number of problems and the two weakest areas. */
+export function diagnosis(report: Report): string {
+  const { scores, summary } = report;
+  if (summary.total === 0) return `No problems were found in the six areas checked on ${report.pages.length} page(s).`;
+  const weakest = [...CATEGORIES].sort((a, b) => scores[a] - scores[b] || CATEGORIES.indexOf(a) - CATEGORIES.indexOf(b)).slice(0, 2);
+  const urgent = summary.critical + summary.high;
+  const urgentText = urgent ? `, ${urgent} of them urgent` : '';
+  return (
+    `We found ${summary.total} problem${summary.total === 1 ? '' : 's'}${urgentText}. ` +
+    `The weakest areas are ${CATEGORY_LABEL[weakest[0]].toLowerCase()} (${scores[weakest[0]]}/100) and ${CATEGORY_LABEL[weakest[1]].toLowerCase()} (${scores[weakest[1]]}/100).`
+  );
+}
+
+/** ECG-style trace whose spikes shrink as the score improves. Decorative only. */
 function pulse(score: number): string {
   const amp = 8 + (100 - score) * 0.32;
-  const beats = [0, 1, 2, 3].map((i) => {
-    const x = 40 + i * 140;
-    return `L${x} 50 L${x + 12} 50 L${x + 20} ${50 - amp} L${x + 30} ${50 + amp * 0.7} L${x + 38} 50`;
-  }).join(' ');
+  const beats = [0, 1, 2, 3]
+    .map((i) => {
+      const x = 40 + i * 140;
+      return `L${x} 50 L${x + 12} 50 L${x + 20} ${(50 - amp).toFixed(1)} L${x + 30} ${(50 + amp * 0.7).toFixed(1)} L${x + 38} 50`;
+    })
+    .join(' ');
   return `<svg class="pulse" viewBox="0 0 600 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 50 ${beats} L600 50"/></svg>`;
 }
 
-function issueCard(i: Issue, n: number): string {
-  const ev = i.findings.filter((f) => f.evidence || f.detail).slice(0, 6);
-  const shots = i.findings.filter((f) => f.screenshot).slice(0, 2);
-  const repro = i.findings.find((f) => f.reproduce)?.reproduce;
-  return `<article class="issue sev-${i.severity}" id="issue-${n}">
-  <header><span class="tag">${SEV_LABEL[i.severity]}</span><h3>${esc(i.title)}</h3>
-  <p class="where">${i.pages.length === 1 ? `On ${esc(path(i.pages[0]))}` : `On ${i.pages.length} pages: ${i.pages.slice(0, 4).map((p) => esc(path(p))).join(', ')}${i.pages.length > 4 ? '…' : ''}`}</p></header>
+function findingCard(f: Finding, origin: string): string {
+  const shown = f.affected.slice(0, MAX_AFFECTED);
+  const more = f.affected.length - shown.length;
+  const items = shown
+    .map((a) => {
+      const on = a.foundOn?.length ? `<small>Found on ${a.foundOn.slice(0, 5).map((p) => esc(shortUrl(p, origin))).join(', ')}${a.foundOn.length > 5 ? ` and ${a.foundOn.length - 5} more` : ''}</small>` : '';
+      return `<li><span class="u">${esc(shortUrl(a.url, origin))}</span>${a.detail ? ` <code>${esc(a.detail)}</code>` : ''}${on}</li>`;
+    })
+    .join('');
+  return `<article class="issue sev-${f.severity}" id="${esc(f.id)}">
+  <header><span class="tag">${SEVERITY_LABEL[f.severity]}</span><h3>${esc(f.title)}</h3>
+  <p class="where">${f.affected.length === 1 ? '1 place' : `${f.affected.length} places`} · rule <code>${esc(f.ruleId)}</code></p></header>
   <div class="cols">
-    <div><h4>What it costs you</h4><p>${esc(i.impact)}</p></div>
-    <div><h4>How to fix it</h4><p>${esc(i.fix)}</p></div>
+    <div><h4>Why it matters</h4><p>${esc(f.why)}</p></div>
+    <div><h4>How to fix it</h4><p>${esc(f.fix)}${f.learnMore ? ` <a href="${esc(f.learnMore)}">Learn more</a>` : ''}</p></div>
   </div>
-  ${shots.map((f) => `<figure><img src="${esc(f.screenshot)}" alt="Screenshot of the problem on ${esc(path(f.pageUrl))}" loading="lazy"><figcaption>${esc(f.detail)}</figcaption></figure>`).join('')}
-  <details><summary>Technical details for your developer (${i.findings.length})</summary>
-    <ul class="ev">${ev.map((f) => `<li><span class="pg">${esc(path(f.pageUrl))}</span> ${esc(f.detail)}${f.evidence ? `<pre>${esc(f.evidence)}</pre>` : ''}</li>`).join('')}</ul>
-    ${repro ? `<h4>Steps to see it</h4><ol>${repro.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
+  <details><summary>Where we found it (${f.affected.length})</summary>
+    <ul class="ev">${items}</ul>${more > 0 ? `<p class="small">and ${more} more (see report.json)</p>` : ''}
   </details>
 </article>`;
 }
 
-export function renderHtml(result: AuditResult, meta: { business?: string } = {}): string {
-  const issues = groupIssues(result);
-  const counts = (['critical', 'high', 'medium', 'low'] as Severity[]).map((s) => [s, issues.filter((i) => i.severity === s).length] as const);
-  const site = new URL(result.target).host;
-  const date = new Date(result.finishedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
-  const first = issues.filter((i) => i.severity === 'critical' || i.severity === 'high').slice(0, 5);
-  const byCat = new Map<string, Issue[]>();
-  issues.forEach((i) => byCat.set(i.category, [...(byCat.get(i.category) ?? []), i]));
-  let n = 0;
+export function renderHtml(report: Report, meta: { business?: string } = {}): string {
+  const origin = (() => {
+    try {
+      return new URL(report.target).origin;
+    } catch {
+      return '';
+    }
+  })();
+  const site = (() => {
+    try {
+      return new URL(report.target).host;
+    } catch {
+      return report.target;
+    }
+  })();
+  const name = meta.business ?? site;
+  const date = new Date(report.finishedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const s = report.summary;
+  const first = report.findings.filter((f) => f.severity === 'critical' || f.severity === 'high').slice(0, 5);
+  const counts = (['critical', 'high', 'medium', 'low'] as Severity[])
+    .map((sev) => `<li class="sev-${sev}"><b>${s[sev]}</b> ${SEVERITY_LABEL[sev].toLowerCase()}</li>`)
+    .join('');
+  const areas = CATEGORIES.map(
+    (c) => `<li><span>${CATEGORY_LABEL[c]}</span><b data-area="${c}">${report.scores[c]}</b><span class="bar" style="--v:${report.scores[c]}%"></span></li>`,
+  ).join('');
+  const sections = CATEGORIES.map((c) => {
+    const list = report.findings.filter((f) => f.category === c);
+    if (!list.length) return '';
+    return `<section class="cat"><h2>${CATEGORY_LABEL[c]} <small>${report.scores[c]}/100</small></h2>${list.map((f) => findingCard(f, origin)).join('')}</section>`;
+  }).join('');
+  const pages = report.pages
+    .map(
+      (p) =>
+        `<tr><td>${esc(shortUrl(p.url, origin))}${p.title ? `<small>${esc(p.title)}</small>` : ''}</td><td>${p.status || 'failed'}</td><td>${(p.totalBytes / 1024).toFixed(1)} KB</td><td>${p.requests}</td><td>${p.timeMs} ms</td></tr>`,
+    )
+    .join('');
+  const skipped = report.skippedByRobots.length
+    ? `<p class="note">Not checked because robots.txt asks crawlers to stay away: ${report.skippedByRobots.map((u) => esc(shortUrl(u, origin))).join(', ')}</p>`
+    : '';
+  const engine =
+    report.accessibilityEngine === 'axe-core+jsdom'
+      ? 'Accessibility was checked with axe-core (WCAG 2.0/2.1 A and AA rules) plus built-in checks.'
+      : 'axe-core could not run, so accessibility was checked with built-in rules only.';
+
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Website health report: ${esc(meta.business ?? site)}</title>
+<title>Website health report: ${esc(name)}</title>
 <style>${CSS}</style></head>
 <body><div class="sheet">
 <header class="mast">
   <div class="brand"><span class="rx" aria-hidden="true">℞</span> WebDoctor AI</div>
-  <div class="meta"><span>${esc(date)}</span><span>${result.pages.length} pages checked</span><span>${result.engine === 'browser' ? 'Full browser check' : 'Quick check'}</span></div>
+  <div class="meta"><span>${esc(date)}</span><span>${report.pages.length} page${report.pages.length === 1 ? '' : 's'} checked</span><span>webdoctor ${esc(report.tool.version)}</span></div>
 </header>
 <section class="vitals" aria-label="Overall result">
-  <div class="patient"><p class="for">Website health report for</p><h1>${esc(meta.business ?? site)}</h1><p class="url">${esc(result.target)}</p></div>
-  <div class="score"><span class="num">${result.score}</span><span class="of">/100</span><p class="verdict">${verdict(result.score)}</p></div>
-  ${pulse(result.score)}
+  <div class="patient"><p class="for">Website health report for</p><h1>${esc(name)}</h1><p class="url">${esc(report.target)}</p></div>
+  <div class="score" data-score="${report.scores.overall}"><span class="num">${report.scores.overall}</span><span class="of">/100</span><p class="verdict">${verdict(report.scores.overall)}</p></div>
+  ${pulse(report.scores.overall)}
 </section>
-<section class="dx"><h2>Diagnosis</h2><p>${esc(diagnosis(result, issues))}</p>
-  <ul class="counts">${counts.map(([s, c]) => `<li class="sev-${s}"><b>${c}</b> ${SEV_LABEL[s].toLowerCase()}</li>`).join('')}</ul></section>
-${first.length ? `<section class="plan"><h2>Fix these first</h2><ol>${first.map((i) => `<li><a href="#issue-${issues.indexOf(i) + 1}">${esc(i.title)}</a><span>${esc(i.fix)}</span></li>`).join('')}</ol></section>` : ''}
-${[...byCat].map(([cat, list]) => `<section class="cat"><h2>${esc(CATEGORY_LABEL[cat] ?? cat)}</h2>${list.map((i) => issueCard(i, ++n)).join('')}</section>`).join('')}
-<section class="pages"><h2>Pages checked</h2><table><thead><tr><th>Page</th><th>Status</th><th>Size</th><th>Server time</th></tr></thead><tbody>
-${result.pages.map((p) => `<tr><td>${esc(path(p.url))}<small>${esc(p.title)}</small></td><td>${p.status || 'failed'}</td><td>${(p.bytes / 1024).toFixed(1)} KB</td><td>${Math.round(p.loadMs)} ms</td></tr>`).join('')}
-</tbody></table>
-${result.pages.some((p) => p.screenshots.length) ? `<div class="thumbs">${result.pages.flatMap((p) => p.screenshots.map((s) => `<figure><img src="${esc(s.path)}" alt="${esc(s.label)} view of ${esc(path(p.url))}" loading="lazy"><figcaption>${esc(path(p.url))}, ${esc(s.label)}</figcaption></figure>`)).join('')}</div>` : ''}
-</section>
-<footer class="method"><h2>How this was checked</h2><p>Every page on ${esc(site)} that we could reach from the home page (up to the page limit) was loaded and checked for broken links and images, phone readiness, speed, security, search basics, spelling and accessibility (axe-core). Findings are grouped so each problem appears once with every page it affects.</p>
-${result.notes.map((x) => `<p class="note">${esc(x)}</p>`).join('')}
-<p class="small">Generated ${esc(result.finishedAt)} by WebDoctor AI. This report describes what our automated checks saw at that moment; a developer should confirm fixes.</p></footer>
+<section class="dx"><h2>Diagnosis</h2><p>${esc(diagnosis(report))}</p>
+  <ul class="counts">${counts}</ul>
+  <ul class="areas">${areas}</ul></section>
+${first.length ? `<section class="plan"><h2>Fix these first</h2><ol>${first.map((f) => `<li><a href="#${esc(f.id)}">${esc(f.title)}</a><span>${esc(f.fix)}</span></li>`).join('')}</ol></section>` : ''}
+${sections}
+<section class="pages"><h2>Pages checked</h2><table><thead><tr><th>Page</th><th>Status</th><th>Weight</th><th>Requests</th><th>Server time</th></tr></thead><tbody>
+${pages}
+</tbody></table>${skipped}</section>
+<footer class="method"><h2>How this was checked</h2><p>Pages on ${esc(site)} that could be reached from the start page (up to ${report.options.maxPages}) were fetched, following robots.txt, and checked for broken links and images, speed, search basics, security headers and accessibility. Each problem appears once, with every place it was found. ${engine}</p>
+<p class="small">Generated ${esc(report.finishedAt)} in ${(report.durationMs / 1000).toFixed(1)} s. This report shows what automated checks saw at that moment; a developer should confirm the fixes.</p></footer>
 </div></body></html>`;
 }
 
@@ -85,32 +173,33 @@ body{margin:0;background:var(--wash);color:var(--ink);font:16px/1.55 "Segoe UI V
 .mast{display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid var(--ink);padding-bottom:10px;flex-wrap:wrap;gap:8px}
 .brand{font-weight:700;font-size:18px;letter-spacing:.01em}.rx{color:var(--green);font-size:22px;margin-right:2px}
 .meta{display:flex;gap:18px;color:var(--ink2);font-size:14px;flex-wrap:wrap}
-.vitals{display:grid;grid-template-columns:1fr auto;align-items:end;gap:8px 24px;padding:36px 0 0;position:relative}
+.vitals{display:grid;grid-template-columns:1fr auto;align-items:end;gap:8px 24px;padding:36px 0 0}
 .for{margin:0;color:var(--ink2)}h1{font-size:40px;line-height:1.1;margin:4px 0 6px;letter-spacing:-.01em}
 .url{margin:0;color:var(--ink2);font-size:14px;word-break:break-all}
 .score{text-align:right}.num{font-size:88px;font-weight:700;line-height:.9;letter-spacing:-.03em}.of{font-size:24px;color:var(--ink2)}
 .verdict{margin:6px 0 0;font-weight:600;color:var(--high)}
 .pulse{grid-column:1/-1;width:100%;height:70px;margin-top:10px}.pulse path{fill:none;stroke:var(--trace);stroke-width:2.2;stroke-linejoin:round;stroke-dasharray:1400;stroke-dashoffset:1400;animation:trace 1.8s ease-out forwards}
 @keyframes trace{to{stroke-dashoffset:0}}@media (prefers-reduced-motion:reduce){.pulse path{animation:none;stroke-dashoffset:0}}
-h2{font-size:22px;margin:40px 0 12px}h3{font-size:19px;margin:6px 0 2px}h4{font-size:14px;margin:0 0 4px;color:var(--ink2)}
+h2{font-size:22px;margin:40px 0 12px}h2 small{font-size:15px;color:var(--ink2);font-weight:600}h3{font-size:19px;margin:6px 0 2px}h4{font-size:14px;margin:0 0 4px;color:var(--ink2)}
 .dx p{font-size:18px;max-width:68ch;margin:0}
 .counts{list-style:none;padding:0;margin:18px 0 0;display:flex;gap:28px;flex-wrap:wrap}.counts b{font-size:26px;margin-right:4px}
 .counts .sev-critical b{color:var(--crit)}.counts .sev-high b{color:var(--high)}.counts .sev-medium b{color:var(--med)}.counts .sev-low b{color:var(--low)}
+.areas{list-style:none;padding:0;margin:22px 0 0;display:grid;grid-template-columns:1fr 1fr;gap:10px 32px}
+.areas li{display:grid;grid-template-columns:1fr auto;gap:2px 12px;align-items:baseline}.areas b{font-size:20px}
+.bar{grid-column:1/-1;height:6px;background:linear-gradient(90deg,var(--green) var(--v),var(--line) var(--v));border-radius:3px}
 .plan ol{margin:0;padding-left:22px}.plan li{margin:0 0 10px}.plan a{color:var(--ink);font-weight:600}.plan span{display:block;color:var(--ink2);font-size:15px}
 .cat h2{border-top:1px solid var(--line);padding-top:24px}
-.issue{border-left:4px solid var(--low);padding:4px 0 4px 18px;margin:0 0 28px}
-.sev-critical.issue{border-color:var(--crit)}.sev-high.issue{border-color:var(--high)}.sev-medium.issue{border-color:var(--med)}
+.issue{border-left:4px solid var(--low);padding:4px 0 4px 18px;margin:0 0 28px;break-inside:avoid-page}
+.sev-critical.issue{border-color:var(--crit)}.sev-high.issue{border-color:var(--high)}.sev-medium.issue{border-color:var(--med)}.sev-info.issue{border-color:var(--line)}
 .tag{font-size:13px;font-weight:700;color:var(--low)}.sev-critical .tag{color:var(--crit)}.sev-high .tag{color:var(--high)}.sev-medium .tag{color:var(--med)}
-.where{margin:0;color:var(--ink2);font-size:14px;word-break:break-all}
+.where{margin:0;color:var(--ink2);font-size:14px}
 .cols{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:12px 0}.cols p{margin:0}
-figure{margin:12px 0}figure img{max-width:100%;border:1px solid var(--line);border-radius:4px}figcaption{font-size:13px;color:var(--ink2)}
 details{margin-top:6px}summary{cursor:pointer;color:var(--green);font-weight:600;font-size:14px}
 summary:focus-visible,a:focus-visible{outline:3px solid var(--green);outline-offset:2px}
-.ev{padding-left:18px;font-size:14px}.pg{font-weight:600}
-pre{background:var(--wash);padding:8px 10px;border-radius:4px;white-space:pre-wrap;word-break:break-all;font-size:12.5px;margin:6px 0}
+.ev{padding-left:18px;font-size:14px;word-break:break-all}.ev small{display:block;color:var(--ink2)}.u{font-weight:600}
+code{background:var(--wash);padding:1px 5px;border-radius:3px;font-size:12.5px}
 table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}td small{display:block;color:var(--ink2)}
-.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px;margin-top:16px}.thumbs img{max-height:260px;object-fit:cover;object-position:top;width:100%}
 .method p{max-width:72ch;color:var(--ink2)}.note{background:var(--wash);padding:10px 12px;border-radius:4px}.small{font-size:13px}
-@media (max-width:640px){.sheet{padding:20px 18px}.vitals{grid-template-columns:1fr}.score{text-align:left}.num{font-size:64px}h1{font-size:30px}.cols{grid-template-columns:1fr}}
-@media print{body{background:#fff}.sheet{padding:0;max-width:none}details{display:block}details>*{display:block}.pulse path{animation:none;stroke-dashoffset:0}}
+@media (max-width:640px){.sheet{padding:20px 18px}.vitals{grid-template-columns:1fr}.score{text-align:left}.num{font-size:64px}h1{font-size:30px}.cols,.areas{grid-template-columns:1fr}}
+@media print{body{background:#fff}.sheet{padding:0;max-width:none;min-height:0}.vitals{grid-template-columns:1fr auto}.score{text-align:right}.cols,.areas{grid-template-columns:1fr 1fr}.pulse path{animation:none;stroke-dashoffset:0}summary{color:var(--ink)}}
 `;
