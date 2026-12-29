@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebDoctor AI demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#000,#f2f2f2);--grey:light-dark(#6b6b6b,#9a9a9a);--line:light-dark(#d9d9d9,#2c2c2c);--red:#e4002b;--panel:light-dark(#f4f4f4,#181818)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header.top{border-top:10px solid var(--ink);padding:18px 0;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:baseline}
+.mark{font-weight:800;font-stretch:112%;font-size:20px}
+.top nav{display:flex;gap:20px;flex-wrap:wrap}.top nav a{color:var(--ink);text-decoration:none;font-weight:600}
+.top nav a:hover{color:var(--red)}
+a:focus-visible,button:focus-visible{outline:3px solid var(--red);outline-offset:3px}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:40px;padding:36px 0 56px;border-bottom:4px solid var(--ink)}
+h1{font-stretch:112%;font-weight:800;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 18px}
+.lede{font-size:17px;max-width:46ch;margin:0 0 24px}
+.cta{display:inline-flex;align-items:center;min-height:48px;padding:0 22px;background:var(--red);color:#fff;font-weight:700;text-decoration:none}
+.demo-note{color:var(--grey);font-size:14px;margin-top:14px;max-width:46ch}
+.board{background:var(--panel);padding:24px 24px 18px}
+.board-head{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:var(--grey);font-size:14px;border-bottom:2px solid var(--ink);padding-bottom:10px}
+.score{display:grid;grid-template-columns:auto 1fr;gap:20px;align-items:end;padding:18px 0 10px}
+.score b{font-stretch:112%;font-weight:800;font-size:clamp(84px,12vw,140px);line-height:.85;color:var(--red)}
+.score p{margin:0;font-size:15px}.score strong{display:block;font-size:20px}
+.rows{list-style:none;margin:0;padding:0}
+.rows li{display:grid;grid-template-columns:5.5em minmax(0,1fr) auto;gap:12px;padding:10px 0;border-top:1px solid var(--line);align-items:baseline}
+.sev{font-weight:700;font-size:14px}.sev.high{color:var(--red)}.sev.medium{color:var(--ink)}.sev.low{color:var(--grey)}
+.pg{color:var(--grey);font-size:14px;white-space:nowrap}
+.sample{font-size:13px;color:var(--grey);margin:10px 0 0}
+section{padding:56px 0;border-bottom:1px solid var(--line)}
+h2{font-stretch:112%;font-weight:800;font-size:clamp(28px,3.6vw,40px);line-height:1.05;margin:0 0 24px}
+.lead-col{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:40px}
+.lead-col>p{margin:0;color:var(--grey);max-width:40ch}
+.checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:0 32px}
+.check{border-top:2px solid var(--ink);padding:14px 0 20px}
+.check h3{margin:0 0 4px;font-size:18px}.check p{margin:0;font-size:15px}
+.check .eng{display:block;margin-top:8px;font-size:13px;color:var(--grey)}
+.steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:32px}
+.steps li{display:grid;grid-template-columns:auto 1fr;gap:16px}
+.steps b{font-stretch:112%;font-weight:800;font-size:64px;line-height:.85;color:var(--red)}
+.steps h3{margin:4px 0;font-size:18px}.steps p{margin:0;font-size:15px}
+.report-frame{width:100%;height:760px;border:2px solid var(--ink);background:#fff}
+.frame-bar{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.frame-bar a{color:var(--ink);font-weight:700}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:14px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+thead th{border-bottom:2px solid var(--ink);font-size:14px;color:var(--grey);font-weight:600}
+td.price{font-stretch:112%;font-weight:800;font-size:26px;white-space:nowrap}
+td.price small{font-size:14px;font-weight:500;color:var(--grey);font-stretch:100%}
+tr.pick td.price{color:var(--red)}
+.fine{font-size:13px;color:var(--grey);margin-top:14px}
+footer{padding:28px 0 48px;color:var(--grey);font-size:14px}
+@media(max-width:860px){.hero,.lead-col{grid-template-columns:1fr}.report-frame{height:620px}}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;white-space:normal;color:var(--grey);font-size:13px}.rows li{grid-template-columns:5em minmax(0,1fr)}.pg{grid-column:2}}
+@media(prefers-reduced-motion:no-preference){.score b{animation:in .9s ease-out both}@keyframes in{from{opacity:0;transform:translateY(12px)}}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<div class="wrap">
+<header class="top"><span class="mark">WebDoctor AI</span>
+  <nav><a href="#checks">Checks</a><a href="#report">Sample report</a><a href="#pricing">Pricing</a></nav></header>
+
+<div class="hero">
+  <div>
+    <h1>Find the website problems that cost you customers</h1>
+    <p class="lede">Enter your web address and get a plain-language report: what is broken, what it costs your business, and exactly how to fix it, with a PDF to hand to your developer.</p>
+    <a class="cta" href="#report">See a sample report</a>
+    <p class="demo-note">Demo page. Checks run on the WebDoctor server (<code>npm start</code>), not from this page.</p>
+  </div>
+  <div class="board" aria-label="Sample findings for a test website">
+    <div class="board-head"><span>broken-site (test fixture)</span><span>4 pages checked</span></div>
+    <div class="score" style="grid-template-columns:1fr"><p><strong>Needs urgent attention</strong>Broken links, a missing title, no security headers and images without descriptions, each explained in plain words.</p></div>
+    <ul class="rows" id="rows"></ul>
+    <p class="sample">Sample findings from the deliberately broken test site in <code>fixtures/broken-site/</code>.</p>
+  </div>
+</div>
+
+<section id="checks">
+  <div class="lead-col">
+    <div><h2>What gets checked</h2><p>Six areas, each scored from 0 to 100. Every problem comes with why it matters to your business and how to fix it.</p></div>
+    <div class="checks" id="checklist"></div>
+  </div>
+</section>
+
+<section>
+  <h2>How an audit works</h2>
+  <ol class="steps" id="steps"></ol>
+</section>
+
+<section id="report">
+  <div class="frame-bar"><h2 style="margin:0">Sample report</h2><a href="report.html" target="_blank" rel="noopener">Open full screen</a><span class="fine" style="margin:0">Make it with <code>npm run site:sample</code></span></div>
+  <iframe class="report-frame" src="report.html" title="Sample WebDoctor AI report for the broken test site" loading="lazy"></iframe>
+</section>
+
+<section id="pricing">
+  <h2>Pricing</h2>
+  <table class="stack">
+    <thead><tr><th>Plan</th><th>Price</th><th>What you get</th></tr></thead>
+    <tbody id="plans"></tbody>
+  </table>
+  <p class="fine">Proposed launch prices in rupees, before GST. Not yet on sale. Monitoring, agency and white-label plans need accounts, scheduling and email alerts, which are not built yet.</p>
+</section>
+
+<footer>WebDoctor AI demo, built December 2026. Only sites you own or manage should be checked; public pages are read, forms are never submitted.</footer>
+</div>
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const rows=[['high','Broken links (page not found or server error)','home'],['high','Pages not set up for phones (no viewport tag)','4 pages'],['high','Pages without a title','about'],['high','Pages hidden from search engines (noindex)','about'],['medium','Images without a text description (alt text)','home'],['medium','Images that are too large','home'],['low','Missing social sharing (Open Graph) tags','4 pages']];
+const label={high:'Fix now',medium:'Fix soon',low:'Polish'};
+document.getElementById('rows').innerHTML=rows.map(([s,t,p])=>`<li><span class="sev ${s}">${label[s]}</span><span>${esc(t)}</span><span class="pg">${esc(p)}</span></li>`).join('');
+const checks=[
+ ['Links','Every link is followed: pages not found, server errors, links that never finish loading and servers that cannot be reached.','Rules: link-*'],
+ ['Images','Missing alt text, files over 300 KB, missing width and height, and images that fail to load.','Rules: image-*'],
+ ['Speed','Server response time, page weight, number of requests, render-blocking scripts, compression and caching headers.','Rules: speed-*'],
+ ['Search (SEO)','Titles, descriptions, headings, canonical links, language, phone viewport, noindex, sitemap and social sharing tags.','Rules: seo-*'],
+ ['Security','HTTPS, HSTS, Content-Security-Policy, clickjacking protection, mixed content and cookie flags.','Rules: security-*'],
+ ['Accessibility','axe-core WCAG 2.0/2.1 A and AA rules plus heading order, colour contrast and vague link text.','Rules: a11y-*'],
+];
+document.getElementById('checklist').innerHTML=checks.map(([h,p,e])=>`<div class="check"><h3>${esc(h)}</h3><p>${esc(p)}</p><span class="eng">${esc(e)}</span></div>`).join('');
+const steps=[['Enter your address','Paste your home page. Only sites you own or manage.'],['We read your public pages','Up to 10 pages on the same site, following its robots.txt. Forms are never submitted.'],['Get your report','Each problem in plain words, what it costs you, how to fix it, plus a PDF.']];
+document.getElementById('steps').innerHTML=steps.map(([h,p],i)=>`<li><b>${i+1}</b><div><h3>${esc(h)}</h3><p>${esc(p)}</p></div></li>`).join('');
+const plans=[['Single-page preview','Free','Quick check of your home page'],['Full website audit','₹499','All six areas on up to 10 pages, HTML report and PDF',1],['Monthly monitoring','₹999<small> /month</small>','Full audit every week, with an email when something breaks'],['Agency','₹4,999<small> /month</small>','Up to 20 client sites, monitored weekly'],['White-label','₹9,999<small> /month</small>','Reports under your agency brand and your domain']];
+document.getElementById('plans').innerHTML=plans.map(([n,p,w,pick])=>`<tr${pick?' class="pick"':''}><td><strong>${esc(n)}</strong></td><td class="price">${p}</td><td>${esc(w)}</td></tr>`).join('');
+}
+</script>
+</body>
+</html>

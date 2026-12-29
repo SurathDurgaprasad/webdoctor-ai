@@ -1,0 +1,14 @@
+node_modules
+dist
+output
+report
+data
+.git
+.github
+tests
+fixtures
+scripts
+site
+*.md
+.env
+.env.*
