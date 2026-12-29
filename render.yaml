@@ -1,0 +1,25 @@
+# Render Blueprint: the WebDoctor AI server (audit runner) on Render's free plan.
+# Free web services need no card, sleep after 15 minutes without traffic and
+# wake in about a minute. They have no persistent disk, so finished reports are
+# lost when the service restarts, redeploys or sleeps.
+# No secrets belong here. The server needs no API key: the optional AI fix plan
+# runs in the visitor's browser with the visitor's own Claude key.
+services:
+  - type: web
+    name: webdoctor-ai
+    runtime: docker
+    plan: free
+    # The Node-only image (PDFs from pdfkit). Dockerfile.browser needs about
+    # 1 GB RAM for Chromium, more than the free plan's 512 MB.
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    # autoDeployTrigger replaces the deprecated "autoDeploy: true".
+    autoDeployTrigger: commit
+    envVars:
+      # The server never holds a Claude key; visitors bring their own.
+      - key: USE_SERVER_KEY
+        value: "0"
+      # One audit at a time on the free plan's 0.1 CPU and 512 MB RAM.
+      - key: WEBDOCTOR_CONCURRENCY
+        value: "1"

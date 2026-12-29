@@ -1,7 +1,7 @@
 name: pages
 # Publishes site/ (the static front end) to GitHub Pages.
-# Optional: set the repository variable WEBDOCTOR_API_BASE to your Hugging Face
-# Space URL (for example https://user-webdoctor.hf.space) to turn on live checks.
+# Optional: set the repository variable WEBDOCTOR_API_BASE to your Render
+# service URL (for example https://webdoctor-ai.onrender.com) to turn on live checks.
 on:
   push:
     branches: [main]
@@ -36,7 +36,7 @@ jobs:
         env:
           API_BASE: ${{ vars.WEBDOCTOR_API_BASE }}
         run: |
-          node -e "const fs=require('fs');const b=process.env.API_BASE.trim().replace(/\/+$/,'');if(!/^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?$/.test(b)){console.error('WEBDOCTOR_API_BASE must be an https origin, e.g. https://user-space.hf.space');process.exit(1)}fs.writeFileSync('site/config.js','window.WEBDOCTOR_CONFIG = { apiBase: '+JSON.stringify(b)+' };\n')"
+          node -e "const fs=require('fs');const b=process.env.API_BASE.trim().replace(/\/+$/,'');if(!/^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?$/.test(b)){console.error('WEBDOCTOR_API_BASE must be an https origin, e.g. https://webdoctor-ai.onrender.com');process.exit(1)}fs.writeFileSync('site/config.js','window.WEBDOCTOR_CONFIG = { apiBase: '+JSON.stringify(b)+' };\n')"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

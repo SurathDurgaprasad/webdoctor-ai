@@ -15,7 +15,7 @@ WebDoctor reads a site's public pages and checks six areas: links, images, speed
 - **Three report formats**: a self-contained HTML page, a PDF (printed by Chromium, or built with pdfkit when no browser is available) and JSON that follows [`schema/report.schema.json`](schema/report.schema.json).
 - **Fix plan**: free in template mode, written from the report itself. With your own Claude API key, Claude groups and orders the fixes for your site.
 - **Safe to host in public**: refuses private and cloud-metadata addresses on every connection, follows robots.txt, never submits forms, and limits checks per visitor.
-- **Runs anywhere**: a command-line tool, a small web server with a JSON API, a static front end for GitHub Pages, and a Docker image for a free Hugging Face Space.
+- **Runs anywhere**: a command-line tool, a small web server with a JSON API, a static front end for GitHub Pages, and a Docker image for a free Render web service.
 
 ## Bring your own Claude key
 
@@ -121,13 +121,26 @@ Two pieces, both on free plans with no card:
 | Piece | Where | How |
 | --- | --- | --- |
 | Front end (`site/`) | GitHub Pages | `.github/workflows/pages.yml` publishes `site/` on every push to `main` once the repository is public. |
-| Server (audit runner) | Hugging Face Spaces, Docker SDK, free CPU basic | `.github/workflows/deploy-hf-space.yml`, run by hand, pushes this repository to your Space. |
+| Server (audit runner) | Render, free web service (Docker) | `render.yaml` (a Render Blueprint) builds `Dockerfile` and redeploys on every push to `main`. |
 
 Short version (details in [HOSTING.md](HOSTING.md)):
 
-1. Create a Docker Space on Hugging Face, add a write token as the repository secret `HF_TOKEN` and the Space name (`user/space-name`) as the repository variable `HF_SPACE`, then run **deploy-hf-space**.
-2. Set the repository variable `WEBDOCTOR_API_BASE` to the Space URL (`https://user-space-name.hf.space`) so the Pages front end runs live checks against it.
+1. Deploy the server on Render (next section).
+2. Set the repository variable `WEBDOCTOR_API_BASE` to the Render URL (`https://webdoctor-ai.onrender.com`) and re-run the **pages** workflow, so the Pages front end runs live checks against it.
 3. In the repository settings, set GitHub Pages to deploy from **GitHub Actions**.
+
+### Deploy the backend free on Render
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/SurathDurgaprasad/webdoctor-ai)
+
+1. Sign up at render.com with your GitHub account. No card is needed.
+2. Press the button above, or in the Render dashboard choose **New > Blueprint**.
+3. Pick this repository and press **Apply**. Render reads `render.yaml`: one free Docker web service built from `Dockerfile`, health check `/healthz`, no secrets, `USE_SERVER_KEY=0` (visitors bring their own Claude key).
+4. Check `https://webdoctor-ai.onrender.com/healthz` answers `ok` (Render shows the exact URL).
+
+The free plan in plain words: 750 free hours a month per workspace, shared by all your free services (a sleeping service uses none); it sleeps after 15 minutes without visitors and takes about a minute to wake; there is no lasting disk, so reports vanish on a restart, redeploy or sleep; and when the hours run out Render suspends the service until next month instead of charging, as long as no payment method is on the account. **Don't add a payment method if you want it to stay free.** The free plan's 512 MB RAM is too little for `Dockerfile.browser`, so PDFs come from the pdfkit fallback rather than Chromium.
+
+Point the GitHub Pages front end at it: in Settings > Secrets and variables > Actions > Variables, add the repository variable `WEBDOCTOR_API_BASE` = `https://webdoctor-ai.onrender.com` (your Render URL, no trailing slash), then re-run the **pages** workflow from the Actions tab.
 
 `site/config.js` holds `apiBase`. Empty means the same origin: right when the server serves the page at `/app/`. On GitHub Pages with no `apiBase`, the page runs in demo mode with the sample report and its fix plan.
 
@@ -152,7 +165,7 @@ site/
   app.js            page logic; talks to the server set in config.js
   plan.js           template fix plan, Claude request and key storage (no DOM, unit tested)
   config.js         apiBase for the WebDoctor server
-hf-space/README.md  Hugging Face Space card (copied over README.md when deploying)
+render.yaml         Render Blueprint for the free server (Docker, /healthz)
 fixtures/           broken-site (planted defects) and clean-site (should score high)
 tests/              vitest suites; tests/site/ runs with node --test
 scripts/            demo.ts (serve, audit and stop), screenshot helpers for manual review

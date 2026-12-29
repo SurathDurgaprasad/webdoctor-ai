@@ -4,7 +4,7 @@
  * and JSON reports, plus a small JSON API (/api/*) with CORS for the static
  * front end in site/ (GitHub Pages), which the server also serves at /app/.
  * No framework. Put it behind a reverse proxy with TLS in production
- * (Hugging Face Spaces does this for you).
+ * (Render does this for you).
  *
  * The server never sees a Claude API key: the optional AI fix plan is written
  * in the visitor's browser with the visitor's own key (see site/plan.js).
@@ -40,7 +40,7 @@ export interface ServerConfig {
   timeoutMs: number;
   /** Finished jobs kept (oldest removed, with their files, beyond this). */
   maxJobs: number;
-  /** Trust the first X-Forwarded-For address (set when behind Hugging Face Spaces or another proxy). */
+  /** Trust the first X-Forwarded-For address (set when behind Render or another proxy). */
   trustProxy: boolean;
   /** Extra origins allowed to call /api/* (GitHub Pages and localhost are always allowed). */
   corsOrigins: string[];
@@ -505,7 +505,7 @@ export function createWebServer(cfg: ServerConfig): WebServer {
 const isMain = process.argv[1] !== undefined && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
 if (isMain) {
   const cfg = configFromEnv();
-  // 7860 is the port Hugging Face Spaces expects; set PORT to use another.
+  // Render sets PORT (usually 10000); 7860 is the local default.
   const port = Number(process.env.PORT ?? 7860);
   fs.mkdirSync(cfg.dataDir, { recursive: true });
   createWebServer(cfg).server.listen(port, () => {

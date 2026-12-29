@@ -1,9 +1,9 @@
 # Chromium image: same server, but PDFs are printed by Playwright's Chromium
 # (the same look as the HTML report). The browser revision is installed by the
 # project's own pinned Playwright, so it always matches package-lock.json.
-# Needs about 1 GB RAM, which the free Hugging Face Spaces CPU basic hardware
-# has. To use it on a Space, run the "Deploy to Hugging Face Space" workflow
-# with image "browser".
+# Needs about 1 GB RAM, more than Render's free plan (512 MB) gives, so
+# render.yaml uses the Node-only Dockerfile. Use this image on a host with at
+# least 1 GB RAM. It listens on $PORT and falls back to 7860.
 # Build: docker build -f Dockerfile.browser -t webdoctor-browser .
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
@@ -27,8 +27,8 @@ RUN npx playwright install --with-deps chromium && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/site ./site
 COPY schema ./schema
-# The node user has uid 1000, as Hugging Face Spaces recommends.
+# Run as the unprivileged node user (uid 1000), not root.
 USER node
-ENV PORT=7860 WEBDOCTOR_DATA=/tmp/webdoctor-jobs WEBDOCTOR_CONCURRENCY=1 WEBDOCTOR_SITE_DIR=/app/site
+ENV WEBDOCTOR_DATA=/tmp/webdoctor-jobs WEBDOCTOR_CONCURRENCY=1 WEBDOCTOR_SITE_DIR=/app/site
 EXPOSE 7860
 CMD ["sh", "-c", "PORT=${PORT:-7860} exec node dist/server.js"]

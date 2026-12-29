@@ -1,5 +1,7 @@
-# WebDoctor server for Hugging Face Spaces (Docker SDK, free CPU basic) or any
+# WebDoctor server for Render's free web service (see render.yaml) or any
 # Docker host. Node only, no browser: PDFs come from the pdfkit fallback.
+# Fits the free plan's 512 MB RAM. It listens on $PORT (Render sets it,
+# usually 10000) and falls back to 7860.
 # Build: docker build -t webdoctor .   Run: docker run -p 7860:7860 webdoctor
 # No secrets go in this image. The server needs no API key: the optional AI fix
 # plan runs in the visitor's browser with the visitor's own Claude key.
@@ -26,8 +28,8 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/site ./site
 COPY schema ./schema
-# The node user has uid 1000, as Hugging Face Spaces recommends.
+# Run as the unprivileged node user (uid 1000), not root.
 USER node
-ENV PORT=7860 WEBDOCTOR_DATA=/tmp/webdoctor-jobs WEBDOCTOR_SITE_DIR=/app/site
+ENV WEBDOCTOR_DATA=/tmp/webdoctor-jobs WEBDOCTOR_SITE_DIR=/app/site
 EXPOSE 7860
 CMD ["sh", "-c", "PORT=${PORT:-7860} exec node dist/server.js"]
