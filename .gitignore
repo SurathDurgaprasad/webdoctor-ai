@@ -3,8 +3,8 @@ dist/
 .env
 .venv/
 output/
-report/
-reports/
+/report/
+/reports/
 *.log
 __pycache__/
 *.pyc
